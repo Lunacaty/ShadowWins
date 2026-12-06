@@ -150,13 +150,21 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
   const handleSyncOfficial = async (targetUrl = sourceUrl) => {
     setSyncing(true);
     try {
-      // 在 Electron 环境下优先走 CDP 浏览器同步，直接拦截真实官方 JSON API 并穿透 Cloudflare
+      // 优先走后端官方 manifest 直连（后端已内置 Cloudflare 穿透）
+      const res = await api.syncSvwbCards({ url: targetUrl });
+      if (res.ok) {
+        onNotify(res.message);
+        await loadCards();
+        return;
+      }
+
+      // 后端直连失败时，Electron 环境回退到内置浏览器 CDP 同步
       if (window.shadowwinsDesktop?.isElectron && window.shadowwinsDesktop.syncSvwbCardsViaBrowser) {
-        onNotify(`正在通过 Electron 内置浏览器同步官方卡牌：${targetUrl} ...`);
+        onNotify('后端直连失败，改用 Electron 内置浏览器同步 ...');
         const br = await window.shadowwinsDesktop.syncSvwbCardsViaBrowser(targetUrl);
         if (br.ok && br.cards.length > 0) {
           const imported = await api.importCards(br.cards, false);
-          onNotify(`同步成功！已入库 ${imported.imported} 张官方影之诗2卡牌与卡图 URL（已自动清除旧外号占位卡）。`);
+          onNotify(`同步成功！已入库 ${imported.imported} 张官方卡牌。`);
           await loadCards();
           return;
         }
@@ -164,10 +172,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
         return;
       }
 
-      // 纯浏览器模式走 Python 后端直连
-      const res = await api.syncSvwbCards({ url: targetUrl });
       onNotify(res.message);
-      if (res.ok) await loadCards();
     } catch (e) {
       onNotify(`同步失败: ${(e as Error).message}`);
     } finally {

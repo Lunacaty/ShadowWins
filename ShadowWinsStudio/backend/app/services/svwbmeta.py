@@ -1,8 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import os
 import re
+import shutil
+import subprocess
+import tempfile
 from datetime import date
 from pathlib import Path
 from typing import Any, Optional
@@ -11,7 +16,7 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from bs4 import BeautifulSoup
 
-from app.config import CARD_CACHE_DIR, DEFAULT_USER_AGENT, normalize_leader_code
+from app.config import CARD_CACHE_DIR, DEFAULT_USER_AGENT, LEADER_CODE_TO_ZH, normalize_leader_code
 from app.database import get_conn, utc_now_iso
 from app.models import CardItem
 
@@ -19,22 +24,88 @@ SVWB_BASE_URL = "https://svwbmeta.com"
 SVWB_CARDS_URL = "https://svwbmeta.com/cards"
 SVWB_TIER_URL = "https://svwbmeta.com/tier"
 SVWB_CR_URL = "https://svwbmeta.com/cr"
+SVWB_MANIFEST_URL = SVWB_BASE_URL + "/api/manifest"
+SVWB_IMAGE_BASE = "https://shadowverse-wb.com/uploads/card_image"
 SVA_BASE_URL = "https://sva.hypd.asia"
 
+SVWB_LANG_MAP = {"ja": "jpn", "en": "eng", "zh-Hant": "cht", "zh-Hans": "chs", "ko": "kor"}
+CLASS_ID_TO_LEADER = {0: "C", 1: "E", 2: "R", 3: "W", 4: "D", 5: "Nmr", 6: "B", 7: "Nm"}
+CARD_TYPE_BY_CODE = {"1": "minion", "2": "spell", "3": "amulet", "4": "amulet"}
+
 CANDIDATE_CARD_ENDPOINTS_BY_HOST = {
-    "svwbmeta.com": [
-        "https://svwbmeta.com/api/cards",
-        "https://svwbmeta.com/data/cards.json",
-        "https://svwbmeta.com/cards.json",
-        "https://svwbmeta.com/api/v1/cards",
-    ],
-    "sva.hypd.asia": [
-        "https://sva.hypd.asia/api/cards",
-        "https://sva.hypd.asia/data/cards.json",
-        "https://sva.hypd.asia/cards.json",
-        "https://sva.hypd.asia/api/v1/cards",
-    ],
+    "svwbmeta.com": ["https://svwbmeta.com/api/cards", "https://svwbmeta.com/data/cards.json"],
+    "sva.hypd.asia": ["https://sva.hypd.asia/api/cards", "https://sva.hypd.asia/data/cards.json"],
 }
+
+
+# svwbmeta.com 由 Cloudflare 托管，httpx 的 TLS 指纹会被判定为机器人直接 403，
+# 因此统一走系统 curl（真实浏览器 TLS/HTTP2 指纹）抓取。
+def _curl_fetch_sync(url: str, headers: Optional[dict[str, str]] = None, proxy: Optional[str] = None, timeout: int = 30) -> tuple[int, bytes]:
+    exe = shutil.which("curl") or "curl"
+    fd, path = tempfile.mkstemp(prefix="svwb_")
+    os.close(fd)
+    headers = headers or {}
+    cmd = [exe, "-sS", "-L", "--compressed", "--max-time", str(timeout), "-o", path, "-w", "%{http_code}"]
+    ua = headers.get("User-Agent")
+    if ua:
+        cmd += ["-A", ua]
+    for k, v in headers.items():
+        if k.lower() == "user-agent":
+            continue
+        cmd += ["-H", f"{k}: {v}"]
+    if proxy:
+        cmd += ["-x", proxy]
+    cmd.append(url)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout + 10)
+        out = [x for x in (proc.stdout or "").strip().splitlines() if x.strip()]
+        code = int(out[-1]) if out and out[-1].strip().isdigit() else 0
+        with open(path, "rb") as f:
+            body = f.read()
+        return code, body
+    except Exception:
+        return 0, b""
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+async def _fetch(url: str, headers: Optional[dict[str, str]] = None, proxy: Optional[str] = None, timeout: int = 30) -> tuple[int, bytes]:
+    return await asyncio.to_thread(_curl_fetch_sync, url, headers, proxy, timeout)
+
+
+async def _fetch_json(url: str, headers: Optional[dict[str, str]] = None, proxy: Optional[str] = None) -> Any:
+    code, body = await _fetch(url, headers or {"Accept": "application/json"}, proxy)
+    if code != 200 or not body:
+        return None
+    try:
+        return json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        return None
+
+
+def _api_headers(accept: str = "application/json, text/plain, */*") -> dict[str, str]:
+    return {
+        "User-Agent": DEFAULT_USER_AGENT,
+        "Accept": accept,
+        "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
+        "Referer": SVWB_BASE_URL + "/",
+    }
+
+
+async def _load_manifest(proxy: Optional[str] = None) -> Optional[dict[str, Any]]:
+    data = await _fetch_json(SVWB_MANIFEST_URL, _api_headers(), proxy)
+    return data if isinstance(data, dict) else None
+
+
+async def _load_data_file(manifest: dict[str, Any], key: str, proxy: Optional[str] = None) -> Any:
+    files = manifest.get("files") or {}
+    name = files.get(key)
+    if not name:
+        return None
+    return await _fetch_json(f"{SVWB_BASE_URL}/data/{name}", _api_headers(), proxy)
 
 
 def _normalize_card_type(raw: Any) -> str:
@@ -193,72 +264,99 @@ def _extract_cards_from_html(html: str, base_url: str, source: str) -> list[Card
     return cards
 
 
+def _cards_from_svwb_payload(payload: Any, source: str = "svwbmeta") -> list[CardItem]:
+    """解析官方 /data/cards-*.json（以 card_id 为键的对象字典）。"""
+    if not isinstance(payload, dict):
+        return []
+    items: list[CardItem] = []
+    for cid, row in payload.items():
+        if not isinstance(row, dict):
+            continue
+        names = row.get("names") if isinstance(row.get("names"), dict) else {}
+        name = str(names.get("zh-Hans") or names.get("zh-Hant") or names.get("en") or names.get("ja") or "").strip()
+        if not name:
+            continue
+        hashes = row.get("imgHash") if isinstance(row.get("imgHash"), dict) else {}
+        lang = "zh-Hans" if hashes.get("zh-Hans") else ("ja" if hashes.get("ja") else (next(iter(hashes), "") if hashes else ""))
+        img_hash = hashes.get(lang) or next((v for v in hashes.values() if v), "")
+        image_url = f"{SVWB_IMAGE_BASE}/{SVWB_LANG_MAP.get(lang, 'jpn')}/card/{img_hash}.png" if img_hash else ""
+        try:
+            class_id = int(row.get("classId") or 0)
+        except Exception:
+            class_id = 0
+        try:
+            cost = int(float(row.get("cost") or 0))
+        except Exception:
+            cost = 0
+        tcode = str(row.get("type") or "").split(".")[0]
+        items.append(
+            CardItem(
+                card_id=str(cid),
+                name=name,
+                name_en=str(names.get("en") or ""),
+                name_jp=str(names.get("ja") or ""),
+                leader=CLASS_ID_TO_LEADER.get(class_id, "C"),
+                card_type=CARD_TYPE_BY_CODE.get(tcode, "minion"),
+                cost=cost,
+                rarity=_normalize_rarity(row.get("rarity")),
+                expansion=(f"SET{row.get('setId')}" if row.get("setId") else ""),
+                image_url=image_url,
+                source=source,
+            )
+        )
+    return items
+
+
 async def sync_from_svwbmeta(
     url: str = SVWB_CARDS_URL,
     proxy: Optional[str] = None,
 ) -> dict[str, Any]:
-    """直连 svwbmeta.com/cards 或 sva.hypd.asia 收集官方卡牌与卡图 URL。"""
+    """同步 svwbmeta.com 官方卡牌：优先走 /api/manifest + /data/<cards> 官方数据文件。"""
     parsed_url = urlparse(url)
     host = (parsed_url.hostname or "svwbmeta.com").lower()
-    base_url = f"{parsed_url.scheme or 'https'}://{host}"
     source_tag = "sva.hypd.asia" if "hypd.asia" in host else "svwbmeta"
-
-    headers = {
-        "User-Agent": DEFAULT_USER_AGENT,
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7",
-        "Accept-Language": "zh-CN,zh;q=0.9,ja;q=0.8,en;q=0.7",
-        "Referer": base_url + "/",
-    }
-    client_kwargs: dict[str, Any] = {"headers": headers, "timeout": 18.0, "follow_redirects": True}
-    if proxy:
-        client_kwargs["proxy"] = proxy
-
     errors: list[str] = []
-    extracted: list[CardItem] = []
 
-    async with httpx.AsyncClient(**client_kwargs) as client:
+    if "hypd.asia" not in host:
+        manifest = await _load_manifest(proxy)
+        if manifest:
+            payload = await _load_data_file(manifest, "cards", proxy)
+            items = _cards_from_svwb_payload(payload, source=source_tag) if payload else []
+            if items:
+                saved = upsert_cards(items, replace_existing=False, clear_starter=True)
+                return {
+                    "ok": True,
+                    "count": saved,
+                    "needs_browser_bridge": False,
+                    "message": f"已从 svwbmeta 官方 manifest 同步 {saved} 张卡牌（中文卡名 + 官方卡图 URL）。",
+                    "details": [],
+                }
+            errors.append("manifest 中 cards 数据为空或格式不符")
+        else:
+            errors.append("无法获取 https://svwbmeta.com/api/manifest")
+
+    base_url = f"{parsed_url.scheme or 'https'}://{host}"
+    code, body = await _fetch(url, _api_headers("text/html,application/json;q=0.9,*/*;q=0.8"), proxy)
+    if code == 200 and body:
+        text = body.decode("utf-8", "replace")
         try:
-            resp = await client.get(url)
-            if resp.status_code == 200:
-                ct = resp.headers.get("content-type", "").lower()
-                if "json" in ct:
-                    extracted = extract_cards_from_json_payload(resp.json(), base_url=base_url, source=source_tag)
-                else:
-                    extracted = _extract_cards_from_html(resp.text, base_url=base_url, source=source_tag)
-            else:
-                errors.append(f"{url} 返回 HTTP {resp.status_code}")
-        except Exception as e:
-            errors.append(f"{url} 请求失败: {e}")
+            data = json.loads(text)
+            extracted = extract_cards_from_json_payload(data, base_url=base_url, source=source_tag)
+        except Exception:
+            extracted = _extract_cards_from_html(text, base_url=base_url, source=source_tag)
+        if extracted:
+            saved = upsert_cards(extracted, replace_existing=False, clear_starter=True)
+            return {"ok": True, "count": saved, "needs_browser_bridge": False,
+                    "message": f"已从 {host} 同步 {saved} 张卡牌。", "details": errors}
+        errors.append(f"{url} 未解析到卡牌")
+    else:
+        errors.append(f"{url} 请求失败 HTTP {code}")
 
-        if not extracted:
-            for endpoint in CANDIDATE_CARD_ENDPOINTS_BY_HOST.get(host, []):
-                try:
-                    r = await client.get(endpoint)
-                    if r.status_code == 200:
-                        extracted = extract_cards_from_json_payload(r.json(), base_url=base_url, source=source_tag)
-                        if extracted:
-                            break
-                    else:
-                        errors.append(f"{endpoint} -> HTTP {r.status_code}")
-                except Exception as e:
-                    errors.append(f"{endpoint} -> {e}")
-
-    if not extracted:
-        needs_browser_bridge = True
-        return {
-            "ok": False,
-            "count": 0,
-            "needs_browser_bridge": needs_browser_bridge,
-            "message": f"直连 {host} 未能直接拿到卡牌列表（可能是 Cloudflare 防护或前端 SPA 动态加载），请点击「Electron 浏览器穿透同步」自动拉取官方卡图！",
-            "details": errors,
-        }
-
-    saved = upsert_cards(extracted, replace_existing=False, clear_starter=True)
     return {
-        "ok": True,
-        "count": saved,
-        "needs_browser_bridge": False,
-        "message": f"成功从 {host} 同步并入库 {saved} 张官方卡牌与卡图 URL！",
+        "ok": False,
+        "count": 0,
+        "needs_browser_bridge": True,
+        "message": f"未能从 {host} 拉取卡牌（{'; '.join(errors[-2:])}），可尝试 Electron 浏览器穿透同步。",
         "details": errors,
     }
 
@@ -351,34 +449,55 @@ def list_tier_decks() -> list[dict[str, Any]]:
     ]
 
 
+def _tier_items_from_tierlist(tierlist: Any, labels: Any, source_url: str) -> list[dict[str, Any]]:
+    if not isinstance(tierlist, dict):
+        return []
+    tiers = tierlist.get("tiers")
+    if not isinstance(tiers, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for tkey, rows in tiers.items():
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            arch = str(row.get("archetype") or "").strip()
+            if not arch:
+                continue
+            display = arch
+            if isinstance(labels, dict):
+                lab = labels.get(arch)
+                if isinstance(lab, dict):
+                    display = str(lab.get("zh-Hans") or lab.get("zh-Hant") or lab.get("en") or arch)
+            out.append({
+                "tier_rank": str(tkey).upper(),
+                "deck_name": display,
+                "leader": normalize_leader_code(row.get("class") or arch),
+                "score": 0.0,
+                "win_rate": 0.0,
+                "share_percent": 0.0,
+                "tags": [str(row["trend"])] if row.get("trend") else [],
+                "source_url": source_url,
+            })
+    return out
+
+
 async def sync_svwb_tier(url: str = SVWB_TIER_URL, proxy: Optional[str] = None) -> dict[str, Any]:
-    headers = {"User-Agent": DEFAULT_USER_AGENT, "Referer": SVWB_BASE_URL + "/"}
-    kwargs: dict[str, Any] = {"headers": headers, "timeout": 15.0, "follow_redirects": True}
-    if proxy:
-        kwargs["proxy"] = proxy
-    try:
-        async with httpx.AsyncClient(**kwargs) as client:
-            r = await client.get(url)
-            if r.status_code != 200:
-                return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": f"{url} 返回 HTTP {r.status_code}，请使用 Electron 浏览器同步 Tier 榜。"}
-            # 尝试提取 JSON
-            soup = BeautifulSoup(r.text, "html.parser")
-            items: list[dict[str, Any]] = []
-            for s in soup.find_all("script"):
-                txt = (s.string or "").strip()
-                if s.get("id") == "__NEXT_DATA__" and txt:
-                    data = json.loads(txt)
-                    props = data.get("props", {}).get("pageProps", {})
-                    for key in ("tiers", "decks", "data", "items"):
-                        if isinstance(props.get(key), list):
-                            items = props[key]
-                            break
-            if not items:
-                return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": "页面为动态渲染，请点击「Electron 浏览器同步 Tier 榜」获取实时数据。"}
-            saved = upsert_tier_decks(items, replace_all=True)
-            return {"ok": True, "count": saved, "needs_browser_bridge": False, "message": f"已同步 {saved} 个 Tier 榜卡组"}
-    except Exception as e:
-        return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": f"直连失败 ({e})，请使用 Electron 浏览器同步。"}
+    manifest = await _load_manifest(proxy)
+    if not manifest:
+        return {"ok": False, "count": 0, "needs_browser_bridge": True,
+                "message": "无法获取 svwbmeta /api/manifest，请检查网络或代理设置。"}
+    fmt = "unlimited" if "unlimited" in url else "rotation"
+    tierlist = await _load_data_file(manifest, f"tierlist.{fmt}", proxy)
+    labels = await _fetch_json(SVWB_BASE_URL + "/api/meta/archetype-labels", _api_headers(), proxy)
+    items = _tier_items_from_tierlist(tierlist, labels, url)
+    if not items:
+        return {"ok": False, "count": 0, "needs_browser_bridge": True,
+                "message": "未能从 svwbmeta 官方 tierlist 解析出梯队卡组。"}
+    saved = upsert_tier_decks(items, replace_all=True)
+    return {"ok": True, "count": saved, "needs_browser_bridge": False,
+            "message": f"已从 svwbmeta 官方 tierlist 同步 {saved} 个梯队卡组。"}
 
 
 # -------------------- 每日 CR 分 (svwbmeta.com/cr) --------------------
@@ -438,19 +557,59 @@ def list_cr_snapshots(snapshot_date: Optional[str] = None) -> dict[str, Any]:
     }
 
 
+def _cr_items_from_rankings(rankings: Any) -> list[dict[str, Any]]:
+    if not isinstance(rankings, dict):
+        return []
+    table = rankings.get("rankings")
+    if not isinstance(table, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for _rid, entry in table.items():
+        if not isinstance(entry, dict):
+            continue
+        dr = entry.get("display_ranking") or {}
+        try:
+            fmt = int(dr.get("battle_format"))
+        except Exception:
+            continue
+        if fmt != 1:
+            continue
+        rows = entry.get("ranking") or []
+        class_id = None
+        total = 0.0
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            cr = (row.get("user") or {}).get("class_rating") or {}
+            if class_id is None and isinstance(cr, dict):
+                class_id = cr.get("class_id")
+            try:
+                total += float(cr.get("rating") or 0)
+            except Exception:
+                pass
+        if class_id is None or total <= 0:
+            continue
+        leader = CLASS_ID_TO_LEADER.get(int(class_id), "C")
+        if leader == "C":
+            continue
+        out.append({"label": LEADER_CODE_TO_ZH.get(leader, leader), "leader": leader,
+                    "value": round(total, 2), "percent": 0.0})
+    return out
+
+
 async def sync_svwb_cr(url: str = SVWB_CR_URL, proxy: Optional[str] = None) -> dict[str, Any]:
-    headers = {"User-Agent": DEFAULT_USER_AGENT, "Referer": SVWB_BASE_URL + "/"}
-    kwargs: dict[str, Any] = {"headers": headers, "timeout": 15.0, "follow_redirects": True}
-    if proxy:
-        kwargs["proxy"] = proxy
-    try:
-        async with httpx.AsyncClient(**kwargs) as client:
-            r = await client.get(url)
-            if r.status_code != 200:
-                return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": f"{url} 返回 HTTP {r.status_code}，请使用 Electron 浏览器同步 CR 分数据。"}
-            return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": "页面为动态渲染，请点击「Electron 浏览器同步每日 CR」抓取实时 CR 分数据。"}
-    except Exception as e:
-        return {"ok": False, "count": 0, "needs_browser_bridge": True, "message": f"直连失败 ({e})，请使用 Electron 浏览器同步。"}
+    manifest = await _load_manifest(proxy)
+    if not manifest:
+        return {"ok": False, "count": 0, "needs_browser_bridge": True,
+                "message": "无法获取 svwbmeta /api/manifest，请检查网络或代理设置。"}
+    rankings = await _load_data_file(manifest, "rankings", proxy)
+    items = _cr_items_from_rankings(rankings)
+    if not items:
+        return {"ok": False, "count": 0, "needs_browser_bridge": True,
+                "message": "未能从 svwbmeta 官方 rankings 解析出 CR 数据。"}
+    saved = upsert_cr_snapshots(items)
+    return {"ok": True, "count": saved, "needs_browser_bridge": False,
+            "message": f"已从 svwbmeta 官方榜单同步 {saved} 条职业 CR 分数据。"}
 
 
 # -------------------- 卡图本地代理缓存 --------------------
@@ -469,18 +628,23 @@ async def fetch_or_cache_card_image(image_url: str, proxy: Optional[str] = None)
         "Accept": "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8",
         "Referer": referer,
     }
-    client_kwargs: dict[str, Any] = {"headers": headers, "timeout": 15.0, "follow_redirects": True}
-    if proxy:
-        client_kwargs["proxy"] = proxy
+    code, content = await _fetch(image_url, headers, proxy)
+    if code != 200 or not content:
+        raise RuntimeError(f"拉取卡图失败 HTTP {code}")
+    ct, ext = _guess_image_type(content)
+    target = CARD_CACHE_DIR / f"{key}{ext}"
+    target.write_bytes(content)
+    return content, ct
 
-    async with httpx.AsyncClient(**client_kwargs) as client:
-        resp = await client.get(image_url)
-        resp.raise_for_status()
-        ct = resp.headers.get("content-type", "image/png").split(";")[0].strip()
-        ext = ".webp" if "webp" in ct else ".jpg" if "jpeg" in ct or "jpg" in ct else ".png"
-        target = CARD_CACHE_DIR / f"{key}{ext}"
-        target.write_bytes(resp.content)
-        return resp.content, ct
+
+def _guess_image_type(data: bytes) -> tuple[str, str]:
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return "image/png", ".png"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp", ".webp"
+    if data[:2] == b"\xff\xd8":
+        return "image/jpeg", ".jpg"
+    return "image/png", ".png"
 
 
 def get_cached_image_path(image_url: str) -> Optional[Path]:

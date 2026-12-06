@@ -51,8 +51,16 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
   const handleSyncTier = async () => {
     setSyncingTier(true);
     try {
+      // 优先走后端官方 manifest 直连
+      const res = await api.syncTiers('https://svwbmeta.com/tier');
+      if (res.ok) {
+        onNotify(res.message);
+        await loadTiers();
+        return;
+      }
+      // 后端失败再回退 Electron 内置浏览器
       if (window.shadowwinsDesktop?.syncSvwbTierViaBrowser) {
-        onNotify('正在通过 Electron 内置浏览器同步 https://svwbmeta.com/tier ...');
+        onNotify('后端直连失败，改用 Electron 内置浏览器同步 ...');
         const br = await window.shadowwinsDesktop.syncSvwbTierViaBrowser('https://svwbmeta.com/tier');
         if (br.ok && br.items.length > 0) {
           const imp = await api.importTiers(br.items, true);
@@ -63,9 +71,7 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
         onNotify(br.message);
         return;
       }
-      const res = await api.syncTiers('https://svwbmeta.com/tier');
       onNotify(res.message);
-      if (res.ok) await loadTiers();
     } catch (e) {
       onNotify(`Tier 同步失败: ${(e as Error).message}`);
     } finally {
@@ -76,8 +82,14 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
   const handleSyncCr = async () => {
     setSyncingCr(true);
     try {
+      const res = await api.syncCr('https://svwbmeta.com/cr');
+      if (res.ok) {
+        onNotify(res.message);
+        await loadCr();
+        return;
+      }
       if (window.shadowwinsDesktop?.syncSvwbCrViaBrowser) {
-        onNotify('正在通过 Electron 内置浏览器同步 https://svwbmeta.com/cr ...');
+        onNotify('后端直连失败，改用 Electron 内置浏览器同步 ...');
         const br = await window.shadowwinsDesktop.syncSvwbCrViaBrowser('https://svwbmeta.com/cr');
         if (br.ok && br.items.length > 0) {
           const imp = await api.importCr(br.items, br.snapshot_date);
@@ -88,9 +100,7 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
         onNotify(br.message);
         return;
       }
-      const res = await api.syncCr('https://svwbmeta.com/cr');
       onNotify(res.message);
-      if (res.ok) await loadCr();
     } catch (e) {
       onNotify(`CR 同步失败: ${(e as Error).message}`);
     } finally {
