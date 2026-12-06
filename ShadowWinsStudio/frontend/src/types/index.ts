@@ -39,6 +39,35 @@ export interface ArchetypeRule {
   updated_at: string;
 }
 
+export interface TierDeckItem {
+  id: number;
+  tier_rank: string;
+  deck_name: string;
+  leader: string;
+  score: number;
+  win_rate: number;
+  share_percent: number;
+  tags: string[];
+  source_url: string;
+  updated_at: string;
+}
+
+export interface CrSnapshotItem {
+  id: number;
+  snapshot_date: string;
+  label: string;
+  leader: string;
+  value: number;
+  percent: number;
+  updated_at: string;
+}
+
+export interface CrResponse {
+  dates: string[];
+  active_date: string;
+  items: CrSnapshotItem[];
+}
+
 export interface ScrapeJob {
   job_id: string;
   status: 'queued' | 'running' | 'completed' | 'failed' | 'cancelled';
@@ -165,6 +194,17 @@ export interface DesktopBridge {
   syncSvwbCardsViaBrowser: (url?: string) => Promise<{
     ok: boolean;
     cards: Array<Partial<CardItem>>;
+    message: string;
+  }>;
+  syncSvwbTierViaBrowser?: (url?: string) => Promise<{
+    ok: boolean;
+    items: Array<Partial<TierDeckItem>>;
+    message: string;
+  }>;
+  syncSvwbCrViaBrowser?: (url?: string) => Promise<{
+    ok: boolean;
+    items: Array<Partial<CrSnapshotItem>>;
+    snapshot_date: string;
     message: string;
   }>;
   openExternal: (url: string) => Promise<void>;

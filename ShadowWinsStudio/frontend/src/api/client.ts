@@ -2,6 +2,8 @@ import type {
   AppSettings,
   ArchetypeRule,
   CardItem,
+  CrResponse,
+  CrSnapshotItem,
   DeckRecord,
   LeaderInfo,
   OverviewAnalytics,
@@ -9,6 +11,7 @@ import type {
   RuleConditionGroup,
   ScrapeJob,
   SingleImageTestResult,
+  TierDeckItem,
 } from '../types';
 
 const API_BASE =
@@ -66,7 +69,9 @@ export const api = {
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== '' && v !== 'all') qs.set(k, String(v));
     });
-    return request<{ cards: CardItem[]; total: number; expansions: string[] }>(`/api/cards?${qs.toString()}`);
+    return request<{ cards: CardItem[]; total: number; expansions: string[]; rarities?: string[] }>(
+      `/api/cards?${qs.toString()}`,
+    );
   },
 
   syncSvwbCards: (payload: { url?: string; proxy?: string }) =>
@@ -81,12 +86,46 @@ export const api = {
       body: JSON.stringify({ cards, replace_existing }),
     }),
 
+  clearCards: (only_starter = false) =>
+    request<{ ok: boolean; deleted: number }>(`/api/cards/clear?only_starter=${only_starter}`, {
+      method: 'DELETE',
+    }),
+
   buildTemplates: (card_ids: string[], force_rebuild = false) =>
     request<{ ok: boolean; built: number; skipped: number; failed: Array<{ card_id: string; name: string; reason: string }> }>(
       '/api/cards/build-templates',
       { method: 'POST', body: JSON.stringify({ card_ids, force_rebuild }) },
     ),
 
+  // Tier 榜与每日 CR 分
+  getTiers: () => request<{ items: TierDeckItem[]; total: number }>('/api/svwb/tier'),
+  syncTiers: (url = 'https://svwbmeta.com/tier') =>
+    request<{ ok: boolean; count: number; needs_browser_bridge: boolean; message: string }>(
+      `/api/svwb/tier/sync?url=${encodeURIComponent(url)}`,
+      { method: 'POST' },
+    ),
+  importTiers: (items: Array<Partial<TierDeckItem>>, replace_all = true) =>
+    request<{ ok: boolean; imported: number }>('/api/svwb/tier/import', {
+      method: 'POST',
+      body: JSON.stringify({ items, replace_all }),
+    }),
+
+  getCr: (snapshot_date?: string) =>
+    request<CrResponse>(
+      `/api/svwb/cr${snapshot_date ? `?snapshot_date=${encodeURIComponent(snapshot_date)}` : ''}`,
+    ),
+  syncCr: (url = 'https://svwbmeta.com/cr') =>
+    request<{ ok: boolean; count: number; needs_browser_bridge: boolean; message: string }>(
+      `/api/svwb/cr/sync?url=${encodeURIComponent(url)}`,
+      { method: 'POST' },
+    ),
+  importCr: (items: Array<Partial<CrSnapshotItem>>, snapshot_date?: string) =>
+    request<{ ok: boolean; imported: number }>('/api/svwb/cr/import', {
+      method: 'POST',
+      body: JSON.stringify({ items, snapshot_date }),
+    }),
+
+  // 规则
   listRules: (season_id?: string, leader?: string) => {
     const qs = new URLSearchParams();
     if (season_id && season_id !== 'all') qs.set('season_id', season_id);
@@ -129,6 +168,7 @@ export const api = {
 
   seedSeason67Rules: () => request<{ ok: boolean; inserted: number }>('/api/rules/seed-season67', { method: 'POST' }),
 
+  // 采集
   startScrapeJob: (payload: {
     start_date: string;
     end_date: string;
@@ -148,12 +188,11 @@ export const api = {
     }),
 
   listScrapeJobs: () => request<{ jobs: ScrapeJob[] }>('/api/scraper/jobs'),
-
   getScrapeJob: (jobId: string) => request<ScrapeJob>(`/api/scraper/jobs/${jobId}`),
-
   cancelScrapeJob: (jobId: string) =>
     request<{ ok: boolean }>(`/api/scraper/jobs/${jobId}/cancel`, { method: 'POST' }),
 
+  // 识别
   runRecognition: (payload: {
     job_id?: string;
     season_id: string;
@@ -196,6 +235,7 @@ export const api = {
       method: 'POST',
     }),
 
+  // 分析与导出
   overview: (season_id?: string, leader?: string, group_name?: string) => {
     const qs = new URLSearchParams();
     if (season_id && season_id !== 'all') qs.set('season_id', season_id);
@@ -231,6 +271,5 @@ export const api = {
     `${API_BASE}/api/analytics/export-csv${season_id && season_id !== 'all' ? `?season_id=${encodeURIComponent(season_id)}` : ''}`,
 
   seedDemo: () => request<{ ok: boolean; cards: number; rules: number; records: number }>('/api/analytics/seed-demo', { method: 'POST' }),
-
   clearDemo: () => request<{ ok: boolean; deleted: number }>('/api/analytics/clear-demo', { method: 'DELETE' }),
 };

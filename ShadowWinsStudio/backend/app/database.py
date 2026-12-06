@@ -97,10 +97,35 @@ def init_db() -> None:
                 created_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS svwb_tiers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                tier_rank TEXT NOT NULL DEFAULT 'T1',
+                deck_name TEXT NOT NULL,
+                leader TEXT NOT NULL DEFAULT 'C',
+                score REAL DEFAULT 0.0,
+                win_rate REAL DEFAULT 0.0,
+                share_percent REAL DEFAULT 0.0,
+                tags_json TEXT NOT NULL DEFAULT '[]',
+                source_url TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS svwb_cr_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                snapshot_date TEXT NOT NULL,
+                label TEXT NOT NULL,
+                leader TEXT NOT NULL DEFAULT 'C',
+                value REAL NOT NULL DEFAULT 0.0,
+                percent REAL NOT NULL DEFAULT 0.0,
+                raw_json TEXT NOT NULL DEFAULT '{}',
+                updated_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_deck_season ON deck_records(season_id);
             CREATE INDEX IF NOT EXISTS idx_deck_leader ON deck_records(leader);
             CREATE INDEX IF NOT EXISTS idx_deck_archetype ON deck_records(archetype_name);
             CREATE INDEX IF NOT EXISTS idx_deck_author ON deck_records(author);
+            CREATE INDEX IF NOT EXISTS idx_cr_date ON svwb_cr_snapshots(snapshot_date);
 
             CREATE TABLE IF NOT EXISTS app_settings (
                 key TEXT PRIMARY KEY,

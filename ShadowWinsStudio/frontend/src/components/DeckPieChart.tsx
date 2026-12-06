@@ -12,10 +12,29 @@ export interface PieDatum {
 interface DeckPieChartProps {
   title: string;
   subtitle?: string;
+  unitLabel?: string;
   data: PieDatum[];
   theme: ThemeSpec;
   onExportBackendPng?: () => Promise<void>;
 }
+
+interface CalloutSlice extends PieDatum {
+  startAngle: number;
+  endAngle: number;
+  midAngle: number;
+  color: string;
+  side: 'left' | 'right';
+  p0: { x: number; y: number };
+  pKnee: { x: number; y: number };
+  labelY: number;
+}
+
+const SVG_W = 900;
+const SVG_H = 520;
+const CX = 450;
+const CY = 278;
+const R_OUTER = 148;
+const R_INNER = 68;
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
@@ -39,9 +58,31 @@ function describeDonutArc(cx: number, cy: number, rOuter: number, rInner: number
   ].join(' ');
 }
 
+function relaxSideLabels(items: CalloutSlice[], minGap = 28, yMin = 84, yMax = SVG_H - 28) {
+  items.sort((a, b) => a.labelY - b.labelY);
+  for (let i = 1; i < items.length; i++) {
+    if (items[i].labelY - items[i - 1].labelY < minGap) {
+      items[i].labelY = items[i - 1].labelY + minGap;
+    }
+  }
+  if (items.length > 0 && items[items.length - 1].labelY > yMax) {
+    const shift = items[items.length - 1].labelY - yMax;
+    for (const it of items) it.labelY -= shift;
+    for (let i = items.length - 2; i >= 0; i--) {
+      if (items[i + 1].labelY - items[i].labelY < minGap) {
+        items[i].labelY = items[i + 1].labelY - minGap;
+      }
+    }
+  }
+  for (const it of items) {
+    it.labelY = Math.max(yMin, Math.min(yMax, it.labelY));
+  }
+}
+
 export const DeckPieChart: React.FC<DeckPieChartProps> = ({
   title,
   subtitle,
+  unitLabel = '总样本',
   data,
   theme,
   onExportBackendPng,
@@ -53,7 +94,7 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
 
   const { slices, total } = useMemo(() => {
     const sum = data.reduce((acc, d) => acc + d.count, 0);
-    if (sum === 0) return { slices: [], total: 0 };
+    if (sum === 0) return { slices: [] as CalloutSlice[], total: 0 };
 
     const kept: PieDatum[] = [];
     let otherCount = 0;
@@ -74,18 +115,33 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
     }
 
     let cursor = 0;
-    const built = kept.map((item, idx) => {
+    const built: CalloutSlice[] = kept.map((item, idx) => {
       const angle = (item.count / sum) * 360;
       const startAngle = cursor;
       const endAngle = cursor + angle;
+      const midAngle = startAngle + angle / 2;
       cursor = endAngle;
+      const p0 = polarToCartesian(CX, CY, R_OUTER + 4, midAngle);
+      const pKnee = polarToCartesian(CX, CY, R_OUTER + 28, midAngle);
+      const side: 'left' | 'right' = pKnee.x >= CX ? 'right' : 'left';
       return {
         ...item,
         startAngle,
         endAngle,
+        midAngle,
         color: theme.chartPalette[idx % theme.chartPalette.length],
+        side,
+        p0,
+        pKnee,
+        labelY: pKnee.y,
       };
     });
+
+    const leftSide = built.filter((s) => s.side === 'left');
+    const rightSide = built.filter((s) => s.side === 'right');
+    relaxSideLabels(leftSide);
+    relaxSideLabels(rightSide);
+
     return { slices: built, total: sum };
   }, [data, mergeThreshold, theme.chartPalette]);
 
@@ -93,9 +149,7 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
     if (!svgRef.current) return;
     setExporting(true);
     try {
-      const svgEl = svgRef.current;
-      const serializer = new XMLSerializer();
-      const svgText = serializer.serializeToString(svgEl);
+      const svgText = new XMLSerializer().serializeToString(svgRef.current);
       const blob = new Blob([svgText], { type: 'image/svg+xml;charset=utf-8' });
       const url = URL.createObjectURL(blob);
 
@@ -108,14 +162,14 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
 
       const scale = 2.5;
       const canvas = document.createElement('canvas');
-      canvas.width = Math.round(760 * scale);
-      canvas.height = Math.round(440 * scale);
+      canvas.width = Math.round(SVG_W * scale);
+      canvas.height = Math.round(SVG_H * scale);
       const ctx = canvas.getContext('2d');
       if (ctx) {
         ctx.fillStyle = theme.previewSwatches[0];
         ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.scale(scale, scale);
-        ctx.drawImage(img, 0, 0, 760, 440);
+        ctx.drawImage(img, 0, 0, SVG_W, SVG_H);
       }
       URL.revokeObjectURL(url);
 
@@ -142,6 +196,7 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
   };
 
   const activeSlice = hoveredIdx !== null ? slices[hoveredIdx] : null;
+  const gradPrefix = `svg-ink-pie-${title.length}`;
 
   return (
     <div className="card">
@@ -181,31 +236,33 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
       </div>
 
       {total === 0 ? (
-        <div style={{ padding: '42px 0', textAlign: 'center' }}>
+        <div style={{ padding: '44px 0', textAlign: 'center' }}>
           <p className="t-grad-muted" style={{ margin: '0 auto' }}>
-            当前筛选条件下暂无卡组记录，请先执行采集或加载演示数据。
+            暂无数据，请先同步数据或执行采集。
           </p>
         </div>
       ) : (
         <svg
           ref={svgRef}
-          viewBox="0 0 760 440"
+          viewBox={`0 0 ${SVG_W} ${SVG_H}`}
           style={{ width: '100%', height: 'auto', display: 'block' }}
           xmlns="http://www.w3.org/2000/svg"
         >
-          <SvgGradientDefs theme={theme} prefix="svg-ink-pie" />
+          <SvgGradientDefs theme={theme} prefix={gradPrefix} />
 
-          <text x="16" y="26" fontSize="15" fontWeight="700" fill="url(#svg-ink-pie-primary)">
+          {/* 顶部居中标题 */}
+          <text x={CX} y="28" textAnchor="middle" fontSize="16" fontWeight="700" fill={`url(#${gradPrefix}-primary)`}>
             {title}
           </text>
-          <text x="16" y="45" fontSize="11" fill="url(#svg-ink-pie-muted)">
-            ShadowWins Studio · 主题「{theme.name}」 · 样本总计 {total}
+          <text x={CX} y="47" textAnchor="middle" fontSize="11" fill={`url(#${gradPrefix}-muted)`}>
+            ShadowWins Studio · 主题「{theme.name}」 · {unitLabel} {Number.isInteger(total) ? total : total.toFixed(1)}
           </text>
 
+          {/* 饼图主体 */}
           <g>
             {slices.map((s, idx) => {
               const isHover = hoveredIdx === idx;
-              const d = describeDonutArc(210, 240, isHover ? 148 : 140, 74, s.startAngle, s.endAngle);
+              const d = describeDonutArc(CX, CY, isHover ? R_OUTER + 9 : R_OUTER, R_INNER, s.startAngle, s.endAngle);
               return (
                 <path
                   key={s.name}
@@ -213,42 +270,74 @@ export const DeckPieChart: React.FC<DeckPieChartProps> = ({
                   fill={s.color}
                   stroke={theme.previewSwatches[0]}
                   strokeWidth={2.5}
-                  style={{ cursor: 'pointer', transition: 'all 0.2s ease' }}
+                  style={{
+                    cursor: 'pointer',
+                    transition: 'all 0.2s ease',
+                    opacity: hoveredIdx !== null && !isHover ? 0.55 : 1,
+                  }}
                   onMouseEnter={() => setHoveredIdx(idx)}
                   onMouseLeave={() => setHoveredIdx(null)}
                 />
               );
             })}
 
-            <text x="210" y="232" textAnchor="middle" fontSize="26" fontWeight="800" fill="url(#svg-ink-pie-primary)">
-              {activeSlice ? `${activeSlice.percent}%` : total}
+            {/* 圆心汇总 */}
+            <text x={CX} y={CY - 4} textAnchor="middle" fontSize="26" fontWeight="800" fill={`url(#${gradPrefix}-primary)`}>
+              {activeSlice ? `${activeSlice.percent.toFixed(1)}%` : Number.isInteger(total) ? total : total.toFixed(0)}
             </text>
-            <text x="210" y="256" textAnchor="middle" fontSize="12" fontWeight="600" fill="url(#svg-ink-pie-secondary)">
-              {activeSlice ? `${activeSlice.name} (${activeSlice.count})` : '总连胜样本'}
+            <text x={CX} y={CY + 18} textAnchor="middle" fontSize="12" fontWeight="600" fill={`url(#${gradPrefix}-secondary)`}>
+              {activeSlice ? `${activeSlice.name} (${activeSlice.count})` : unitLabel}
             </text>
           </g>
 
-          <g transform="translate(395, 76)">
-            {slices.slice(0, 12).map((s, idx) => {
-              const y = idx * 28;
+          {/* 饼周每一块连出折线引线直接指向卡组名与占比 */}
+          <g>
+            {slices.map((s, idx) => {
+              const isRight = s.side === 'right';
               const isHover = hoveredIdx === idx;
+              const elbowX = isRight ? Math.max(s.pKnee.x, CX + R_OUTER + 24) : Math.min(s.pKnee.x, CX - R_OUTER - 24);
+              const endX = isRight ? CX + R_OUTER + 68 : CX - R_OUTER - 68;
+              const textX = isRight ? endX + 10 : endX - 10;
+              const anchor = isRight ? 'start' : 'end';
+              const dim = hoveredIdx !== null && !isHover;
+
               return (
                 <g
-                  key={s.name}
-                  transform={`translate(0, ${y})`}
-                  style={{ cursor: 'pointer', opacity: hoveredIdx !== null && !isHover ? 0.55 : 1 }}
+                  key={`callout-${s.name}`}
+                  style={{ cursor: 'pointer', opacity: dim ? 0.42 : 1, transition: 'opacity 0.2s ease' }}
                   onMouseEnter={() => setHoveredIdx(idx)}
                   onMouseLeave={() => setHoveredIdx(null)}
                 >
-                  <rect x="0" y="3" width="14" height="14" rx="4" fill={s.color} />
-                  <text x="22" y="14" fontSize="12.5" fontWeight={isHover ? '700' : '500'} fill="url(#svg-ink-pie-primary)">
+                  <polyline
+                    points={`${s.p0.x.toFixed(1)},${s.p0.y.toFixed(1)} ${elbowX.toFixed(1)},${s.labelY.toFixed(1)} ${endX.toFixed(1)},${s.labelY.toFixed(1)}`}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth={isHover ? 2.6 : 1.7}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx={s.p0.x} cy={s.p0.y} r={isHover ? 4 : 3} fill={s.color} />
+                  <circle cx={endX} cy={s.labelY} r={isHover ? 4.5 : 3.5} fill={s.color} />
+
+                  <text
+                    x={textX}
+                    y={s.labelY - 2}
+                    textAnchor={anchor}
+                    fontSize={isHover ? '13.5' : '12.5'}
+                    fontWeight="700"
+                    fill={`url(#${gradPrefix}-primary)`}
+                  >
                     {s.name}
                   </text>
-                  <text x="245" y="14" textAnchor="end" fontSize="12" fontWeight="600" fill="url(#svg-ink-pie-secondary)">
-                    {s.count} 组
-                  </text>
-                  <text x="325" y="14" textAnchor="end" fontSize="12.5" fontWeight="700" fill="url(#svg-ink-pie-accent)">
-                    {s.percent.toFixed(1)}%
+                  <text
+                    x={textX}
+                    y={s.labelY + 13}
+                    textAnchor={anchor}
+                    fontSize="11"
+                    fontWeight="600"
+                    fill={`url(#${gradPrefix}-accent)`}
+                  >
+                    {Number.isInteger(s.count) ? s.count : s.count.toFixed(1)} · {s.percent.toFixed(1)}%
                   </text>
                 </g>
               );

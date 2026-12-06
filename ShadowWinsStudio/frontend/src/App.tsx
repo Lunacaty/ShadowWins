@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Component, useEffect, useMemo, useState } from 'react';
 import { api } from './api/client';
 import { ThemeGalleryModal } from './components/ThemeGalleryModal';
 import { CardLibraryPage } from './pages/CardLibraryPage';
@@ -7,15 +7,17 @@ import { KeyCardRulesPage } from './pages/KeyCardRulesPage';
 import { PlayerRetentionPage } from './pages/PlayerRetentionPage';
 import { RecognitionPage } from './pages/RecognitionPage';
 import { ScraperPage } from './pages/ScraperPage';
+import { SvwbMetaPage } from './pages/SvwbMetaPage';
 import { ACTIVE_THEMES, type ActiveThemeId } from './themes/registry';
 import { ThemeStage } from './themes/ThemeStage';
 import type { LeaderInfo } from './types';
 
-type TabId = 'dashboard' | 'cards' | 'rules' | 'scraper' | 'recognition' | 'retention';
+type TabId = 'dashboard' | 'svwbmeta' | 'cards' | 'rules' | 'scraper' | 'recognition' | 'retention';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; desc: string }> = [
-  { id: 'dashboard', label: '环境总览 & 饼图', desc: '统计看板与一键导出' },
-  { id: 'cards', label: '影之诗2 卡牌图鉴', desc: 'svwbmeta 同步与选卡' },
+  { id: 'dashboard', label: '环境总览 & 饼图', desc: '引线饼图与一键导出' },
+  { id: 'svwbmeta', label: 'Tier 榜 & CR 看板', desc: '梯队快捷选卡 · 每日 CR' },
+  { id: 'cards', label: '影之诗2 卡牌图鉴', desc: 'svwbmeta / sva 官方卡' },
   { id: 'rules', label: '关键卡集规则', desc: '可视化卡组分类引擎' },
   { id: 'scraper', label: '连胜数据采集', desc: 'shadowverse-wins 异步爬' },
   { id: 'recognition', label: 'OpenCV 卡牌识别', desc: '多尺度匹配与复核' },
@@ -32,6 +34,41 @@ const FALLBACK_LEADERS: LeaderInfo[] = [
   { code: 'Nm', zh: '超越', en: 'Portalcraft' },
   { code: 'C', zh: '中立', en: 'Neutral' },
 ];
+
+class PageErrorBoundary extends Component<
+  { children: React.ReactNode; resetKey: string },
+  { hasError: boolean; errorMsg: string }
+> {
+  constructor(props: { children: React.ReactNode; resetKey: string }) {
+    super(props);
+    this.state = { hasError: false, errorMsg: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, errorMsg: error?.message || '页面渲染发生未知错误' };
+  }
+
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.hasError) {
+      this.setState({ hasError: false, errorMsg: '' });
+    }
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="card">
+          <h2 style={{ marginTop: 0 }}>当前视图加载遇到异常</h2>
+          <p className="t-grad-secondary">{this.state.errorMsg}</p>
+          <button className="btn btn-primary" onClick={() => this.setState({ hasError: false, errorMsg: '' })}>
+            <span>重新加载页面</span>
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
@@ -72,7 +109,7 @@ export const App: React.FC = () => {
     setToast(msg);
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
-    }, 4200);
+    }, 4500);
   };
 
   const cycleTheme = () => {
@@ -114,7 +151,6 @@ export const App: React.FC = () => {
             ))}
           </nav>
 
-          {/* 底部主题切换与后端状态卡片 */}
           <div className="card" style={{ marginTop: 'auto', padding: '12px 13px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
               <strong style={{ fontSize: 12.5 }}>{activeTheme.name}</strong>
@@ -135,18 +171,21 @@ export const App: React.FC = () => {
         </aside>
 
         <main className="main-stage">
-          {activeTab === 'dashboard' && <DashboardPage theme={activeTheme} leaders={leaders} onNotify={notify} />}
-          {activeTab === 'cards' && (
-            <CardLibraryPage
-              leaders={leaders}
-              onNotify={notify}
-              onJumpToRules={() => setActiveTab('rules')}
-            />
-          )}
-          {activeTab === 'rules' && <KeyCardRulesPage leaders={leaders} onNotify={notify} />}
-          {activeTab === 'scraper' && <ScraperPage leaders={leaders} defaultProxy={defaultProxy} onNotify={notify} />}
-          {activeTab === 'recognition' && <RecognitionPage leaders={leaders} onNotify={notify} />}
-          {activeTab === 'retention' && <PlayerRetentionPage onNotify={notify} />}
+          <PageErrorBoundary resetKey={activeTab}>
+            {activeTab === 'dashboard' && <DashboardPage theme={activeTheme} leaders={leaders} onNotify={notify} />}
+            {activeTab === 'svwbmeta' && <SvwbMetaPage theme={activeTheme} leaders={leaders} onNotify={notify} />}
+            {activeTab === 'cards' && (
+              <CardLibraryPage
+                leaders={leaders}
+                onNotify={notify}
+                onJumpToRules={() => setActiveTab('rules')}
+              />
+            )}
+            {activeTab === 'rules' && <KeyCardRulesPage leaders={leaders} onNotify={notify} />}
+            {activeTab === 'scraper' && <ScraperPage leaders={leaders} defaultProxy={defaultProxy} onNotify={notify} />}
+            {activeTab === 'recognition' && <RecognitionPage leaders={leaders} onNotify={notify} />}
+            {activeTab === 'retention' && <PlayerRetentionPage onNotify={notify} />}
+          </PageErrorBoundary>
         </main>
       </div>
 

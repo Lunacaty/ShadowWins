@@ -135,14 +135,23 @@ def list_cards(
 @router.post("/sync")
 async def sync_cards(req: SyncSvwbRequest):
     proxy = req.proxy or get_setting("proxy")
-    result = await sync_from_svwbmeta(url=req.url, proxy=proxy)
-    return result
+    return await sync_from_svwbmeta(url=req.url, proxy=proxy)
 
 
 @router.post("/import")
 def import_cards(req: CardImportRequest):
-    saved = upsert_cards(req.cards, replace_existing=req.replace_existing)
+    saved = upsert_cards(req.cards, replace_existing=req.replace_existing, clear_starter=True)
     return {"ok": True, "imported": saved}
+
+
+@router.delete("/clear")
+def clear_cards(only_starter: bool = Query(default=False)):
+    with get_conn() as conn:
+        if only_starter:
+            cur = conn.execute("DELETE FROM cards WHERE source = 'starter'")
+        else:
+            cur = conn.execute("DELETE FROM cards")
+    return {"ok": True, "deleted": cur.rowcount}
 
 
 @router.post("/build-templates")

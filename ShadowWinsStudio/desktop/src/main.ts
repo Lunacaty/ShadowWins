@@ -3,7 +3,11 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { syncSvwbCardsViaBrowser } from './svwbBridge';
+import {
+  syncSvwbCardsViaBrowser,
+  syncSvwbCrViaBrowser,
+  syncSvwbTierViaBrowser,
+} from './svwbBridge';
 
 const BACKEND_PORT = Number(process.env.SHADOWWINS_PORT || 8765);
 const DEV_FRONTEND_URL = process.env.SHADOWWINS_DEV_URL || 'http://127.0.0.1:5173';
@@ -34,10 +38,19 @@ async function ensureBackendRunning(): Promise<void> {
   const runPy = path.join(backendDir, 'run.py');
   if (!fs.existsSync(runPy)) return;
 
+  // 打包后将真实数据目录指向系统 userData，避免写入只读 resources 目录，确保所有数据为真实持久化数据
+  const dataDir = app.isPackaged
+    ? path.join(app.getPath('userData'), 'shadowwins-data')
+    : path.join(backendDir, 'data');
+
   const pythonCmd = process.env.SHADOWWINS_PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
   backendProc = spawn(pythonCmd, [runPy], {
     cwd: backendDir,
-    env: { ...process.env, SHADOWWINS_PORT: String(BACKEND_PORT) },
+    env: {
+      ...process.env,
+      SHADOWWINS_PORT: String(BACKEND_PORT),
+      SHADOWWINS_DATA_DIR: dataDir,
+    },
     stdio: 'pipe',
   });
 
@@ -54,8 +67,8 @@ async function createWindow(): Promise<void> {
   await ensureBackendRunning();
 
   mainWindow = new BrowserWindow({
-    width: 1420,
-    height: 900,
+    width: 1440,
+    height: 920,
     minWidth: 1080,
     minHeight: 700,
     title: 'ShadowWins Studio — 影之诗2 连胜采集与卡组分析工坊',
@@ -85,6 +98,14 @@ async function createWindow(): Promise<void> {
 
 ipcMain.handle('svwb:sync-browser', async (_evt, url?: string) => {
   return syncSvwbCardsViaBrowser(url || 'https://svwbmeta.com/cards');
+});
+
+ipcMain.handle('svwb:sync-tier-browser', async (_evt, url?: string) => {
+  return syncSvwbTierViaBrowser(url || 'https://svwbmeta.com/tier');
+});
+
+ipcMain.handle('svwb:sync-cr-browser', async (_evt, url?: string) => {
+  return syncSvwbCrViaBrowser(url || 'https://svwbmeta.com/cr');
 });
 
 ipcMain.handle('shell:open-external', async (_evt, url: string) => {

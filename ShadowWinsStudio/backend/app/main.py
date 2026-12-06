@@ -7,21 +7,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import GROUPS, GROUP_LABELS, LEADERS, MPS, STREAK_OPTIONS
 from app.database import get_setting, init_db, set_setting
 from app.models import SettingsUpdate
-from app.routers import analytics, cards, recognition, rules, scraper
-from app.services.seed_data import seed_starter_workspace
+from app.routers import analytics, cards, recognition, rules, scraper, svwb
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    # 干净初始化数据库，绝不自动写入任何演示/假数据，保证打包后的 Electron 应用始终使用真实数据
     init_db()
-    seed_starter_workspace()
     yield
 
 
 app = FastAPI(
     title="ShadowWins Studio API",
-    version="2.0.0",
-    description="Shadowverse: Worlds Beyond 连胜采集、svwbmeta 卡图同步、OpenCV 识别与环境统计分析统一后端",
+    version="2.1.0",
+    description="Shadowverse: Worlds Beyond 连胜采集、svwbmeta / sva 卡图与 Tier/CR 同步、OpenCV 识别与环境分析统一后端",
     lifespan=lifespan,
 )
 
@@ -38,11 +37,12 @@ app.include_router(rules.router)
 app.include_router(scraper.router)
 app.include_router(recognition.router)
 app.include_router(analytics.router)
+app.include_router(svwb.router)
 
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "ShadowWins Studio Backend", "version": "2.0.0"}
+    return {"ok": True, "service": "ShadowWins Studio Backend", "version": "2.1.0"}
 
 
 @app.get("/api/meta")

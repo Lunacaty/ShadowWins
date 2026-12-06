@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { api } from '../api/client';
+import { CardPickerModal } from '../components/CardPickerModal';
 import type { ArchetypeRule, LeaderInfo } from '../types';
 
 interface KeyCardRulesPageProps {
@@ -9,8 +10,9 @@ interface KeyCardRulesPageProps {
 
 export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onNotify }) => {
   const [rules, setRules] = useState<ArchetypeRule[]>([]);
-  const [seasonFilter, setSeasonFilter] = useState('67');
+  const [seasonFilter, setSeasonFilter] = useState('all');
   const [leaderFilter, setLeaderFilter] = useState('all');
+  const [pickerOpen, setPickerOpen] = useState(false);
 
   // 新建规则表单
   const [newSeason, setNewSeason] = useState('67');
@@ -26,7 +28,7 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
   const loadRules = async () => {
     try {
       const res = await api.listRules(seasonFilter, leaderFilter);
-      setRules(res.rules);
+      setRules(Array.isArray(res.rules) ? res.rules : []);
     } catch (e) {
       onNotify(`加载规则失败: ${(e as Error).message}`);
     }
@@ -42,7 +44,6 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
       onNotify('请输入卡组形态名称');
       return;
     }
-    // 支持 "卡A+卡B | 卡C" 语法：| 分隔 OR 条件组，+ 或 逗号 分隔组内 AND 必选卡
     const excludeList = newExcludeExpr
       .split(/[,，+]/g)
       .map((s) => s.trim())
@@ -88,7 +89,7 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
 
   const handleSeed67 = async () => {
     const res = await api.seedSeason67Rules();
-    onNotify(`已从原 classifier67 迁移并补全 ${res.inserted} 条默认规则`);
+    onNotify(`已导入原第67弹分类规则 ${res.inserted} 条`);
     await loadRules();
   };
 
@@ -98,14 +99,14 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
         <div>
           <h1 className="page-title">卡组关键卡集与分类规则工坊</h1>
           <p className="page-subtitle t-grad-secondary">
-            完全取代原 SVCardRecog 中手写的 classifier61~67.py，支持优先级排序与 AND / OR / 排除卡组合逻辑，随时在线增改即时生效。
+            完全取代原 SVCardRecog 中手写的 classifier61~67.py，支持优先级排序与 AND / OR / 排除卡组合逻辑，也可直接弹窗从官方图鉴勾选卡牌生成规则。
           </p>
         </div>
         <div className="toolbar-row">
           <input
             className="input-field"
             style={{ width: 100 }}
-            placeholder="卡包ID"
+            placeholder="卡包ID/all"
             value={seasonFilter}
             onChange={(e) => setSeasonFilter(e.target.value)}
           />
@@ -119,6 +120,9 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
                 </option>
               ))}
           </select>
+          <button className="btn btn-primary" onClick={() => setPickerOpen(true)}>
+            <span>从图鉴弹窗选卡建规则</span>
+          </button>
           <button className="btn" onClick={handleSeed67}>
             <span>导入原第67弹预设</span>
           </button>
@@ -127,7 +131,7 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
 
       {/* 快速新增规则表单 */}
       <form className="card" onSubmit={handleAddRule}>
-        <h3 style={{ margin: '0 0 12px', fontSize: 16, fontFamily: 'var(--font-display)' }}>快速创建卡组关键卡规则</h3>
+        <h3 style={{ margin: '0 0 12px', fontSize: 16, fontFamily: 'var(--font-display)' }}>手动创建卡组关键卡规则</h3>
         <div className="grid-4" style={{ marginBottom: 10 }}>
           <div>
             <label style={{ fontSize: 12 }}>卡包 ID</label>
@@ -159,7 +163,7 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
             <label style={{ fontSize: 12 }}>关键卡逻辑（+ 表示 AND，| 表示 OR，留空则为职业默认兜底）</label>
             <input
               className="input-field"
-              placeholder="例如：圣德芬 | 天枪 + 歌迷姐"
+              placeholder="例如：卡牌A | 卡牌B + 卡牌C"
               value={newRequireExpr}
               onChange={(e) => setNewRequireExpr(e.target.value)}
             />
@@ -168,7 +172,7 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
             <label style={{ fontSize: 12 }}>排除卡（可选，逗号分隔）</label>
             <input
               className="input-field"
-              placeholder="例如：地雷妹"
+              placeholder="可选排除卡名"
               value={newExcludeExpr}
               onChange={(e) => setNewExcludeExpr(e.target.value)}
             />
@@ -190,57 +194,101 @@ export const KeyCardRulesPage: React.FC<KeyCardRulesPageProps> = ({ leaders, onN
 
       {/* 规则列表 */}
       <div className="card">
-        <table className="data-table">
-          <thead>
-            <tr>
-              <th>优先级</th>
-              <th>卡包</th>
-              <th>职业</th>
-              <th>卡组名称</th>
-              <th>关键卡命中逻辑</th>
-              <th>备注</th>
-              <th>操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rules.map((r) => (
-              <tr key={r.id}>
-                <td>#{r.priority}</td>
-                <td>{r.season_id}</td>
-                <td>{leaderMap[r.leader] ?? r.leader}</td>
-                <td>
-                  <strong>{r.archetype_name}</strong>
-                </td>
-                <td>
-                  {r.condition_groups.length === 0 ? (
-                    <span className="pill-badge">该职业默认兜底分类</span>
-                  ) : (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                      {r.condition_groups.map((grp, idx) => (
-                        <React.Fragment key={idx}>
-                          {idx > 0 && <small className="t-grad-accent">或</small>}
-                          <span className="rule-chip">
-                            {grp.require_all.join(' + ')}
-                            {grp.exclude_any.length > 0 ? ` (排除: ${grp.exclude_any.join('/')})` : ''}
-                          </span>
-                        </React.Fragment>
-                      ))}
-                    </div>
-                  )}
-                </td>
-                <td>
-                  <small className="t-grad-muted">{r.notes || '—'}</small>
-                </td>
-                <td>
-                  <button className="btn" onClick={() => handleDelete(r.id)}>
-                    <span>删除</span>
-                  </button>
-                </td>
+        {rules.length === 0 ? (
+          <div style={{ padding: '28px 0', textAlign: 'center' }}>
+            <p className="t-grad-muted" style={{ margin: '0 auto' }}>
+              当前暂无分类规则。可点击右上角「从图鉴弹窗选卡建规则」或在 Tier 榜中点击卡组快速配置。
+            </p>
+          </div>
+        ) : (
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>优先级</th>
+                <th>卡包</th>
+                <th>职业</th>
+                <th>卡组名称</th>
+                <th>关键卡命中逻辑</th>
+                <th>备注</th>
+                <th>操作</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {rules.map((r) => {
+                const groups = Array.isArray(r.condition_groups) ? r.condition_groups : [];
+                return (
+                  <tr key={r.id}>
+                    <td>#{r.priority}</td>
+                    <td>{r.season_id}</td>
+                    <td>{leaderMap[r.leader] ?? r.leader}</td>
+                    <td>
+                      <strong>{r.archetype_name}</strong>
+                    </td>
+                    <td>
+                      {groups.length === 0 ? (
+                        <span className="pill-badge">该职业默认兜底分类</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                          {groups.map((grp, idx) => {
+                            const reqAll = Array.isArray(grp?.require_all) ? grp.require_all : [];
+                            const excAny = Array.isArray(grp?.exclude_any) ? grp.exclude_any : [];
+                            return (
+                              <React.Fragment key={idx}>
+                                {idx > 0 && <small className="t-grad-accent">或</small>}
+                                <span className="rule-chip">
+                                  {reqAll.join(' + ')}
+                                  {excAny.length > 0 ? ` (排除: ${excAny.join('/')})` : ''}
+                                </span>
+                              </React.Fragment>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                    <td>
+                      <small className="t-grad-muted">{r.notes || '—'}</small>
+                    </td>
+                    <td>
+                      <button className="btn" onClick={() => handleDelete(r.id)}>
+                        <span>删除</span>
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
       </div>
+
+      <CardPickerModal
+        open={pickerOpen}
+        title="从官方卡牌图鉴选卡创建关键卡规则"
+        defaultLeader={newLeader}
+        defaultSeasonId={newSeason}
+        leaders={leaders}
+        onClose={() => setPickerOpen(false)}
+        onConfirm={async ({ cards, archetypeName, leader, seasonId, logic }) => {
+          const names = cards.map((c) => c.name);
+          const conditionGroups =
+            logic === 'AND'
+              ? [{ require_all: names, exclude_any: [] }]
+              : names.map((n) => ({ require_all: [n], exclude_any: [] }));
+          await api.createRule({
+            season_id: seasonId,
+            leader,
+            archetype_name: archetypeName,
+            priority: 20,
+            condition_groups: conditionGroups,
+            key_card_ids: cards.map((c) => c.card_id),
+            notes: `从规则页弹窗选卡生成（${logic}）`,
+          });
+          const withImg = cards.filter((c) => c.image_url).map((c) => c.card_id);
+          if (withImg.length > 0) await api.buildTemplates(withImg, false);
+          onNotify(`已保存卡组「${archetypeName}」的关键卡集！`);
+          await loadRules();
+        }}
+      />
     </div>
   );
 };

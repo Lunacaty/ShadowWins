@@ -36,9 +36,15 @@ const RARITY_LABELS: Record<string, string> = {
   Bronze: '青铜',
 };
 
+const DATA_SOURCES = [
+  { id: 'svwbmeta', label: 'svwbmeta.com/cards (主源)', url: 'https://svwbmeta.com/cards' },
+  { id: 'sva', label: 'sva.hypd.asia (备用源)', url: 'https://sva.hypd.asia/' },
+];
+
 export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNotify, onJumpToRules }) => {
   const [cards, setCards] = useState<CardItem[]>([]);
   const [expansions, setExpansions] = useState<string[]>([]);
+  const [sourceUrl, setSourceUrl] = useState<string>(DATA_SOURCES[0].url);
 
   // 完整多维筛选状态
   const [search, setSearch] = useState('');
@@ -141,16 +147,27 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
     [cards, selectedIds, selectedCardCache],
   );
 
-  const handleDirectSync = async () => {
+  const handleSyncOfficial = async (targetUrl = sourceUrl) => {
     setSyncing(true);
     try {
-      const res = await api.syncSvwbCards({ url: 'https://svwbmeta.com/cards' });
-      onNotify(res.message);
-      if (res.ok) {
-        await loadCards();
-      } else if (res.needs_browser_bridge && window.shadowwinsDesktop?.isElectron) {
-        await handleElectronBrowserSync();
+      // 在 Electron 环境下优先走 CDP 浏览器同步，直接拦截真实官方 JSON API 并穿透 Cloudflare
+      if (window.shadowwinsDesktop?.isElectron && window.shadowwinsDesktop.syncSvwbCardsViaBrowser) {
+        onNotify(`正在通过 Electron 内置浏览器同步官方卡牌：${targetUrl} ...`);
+        const br = await window.shadowwinsDesktop.syncSvwbCardsViaBrowser(targetUrl);
+        if (br.ok && br.cards.length > 0) {
+          const imported = await api.importCards(br.cards, false);
+          onNotify(`同步成功！已入库 ${imported.imported} 张官方影之诗2卡牌与卡图 URL（已自动清除旧外号占位卡）。`);
+          await loadCards();
+          return;
+        }
+        onNotify(br.message);
+        return;
       }
+
+      // 纯浏览器模式走 Python 后端直连
+      const res = await api.syncSvwbCards({ url: targetUrl });
+      onNotify(res.message);
+      if (res.ok) await loadCards();
     } catch (e) {
       onNotify(`同步失败: ${(e as Error).message}`);
     } finally {
@@ -158,27 +175,11 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
     }
   };
 
-  const handleElectronBrowserSync = async () => {
-    if (!window.shadowwinsDesktop?.syncSvwbCardsViaBrowser) {
-      onNotify('当前运行在普通浏览器模式；请在 Electron 桌面端点击此按钮以自动穿透 Cloudflare 抓取 svwbmeta.com/cards。');
-      return;
-    }
-    setSyncing(true);
-    try {
-      onNotify('正在通过 Electron 内置 Chromium 连接 https://svwbmeta.com/cards ...');
-      const res = await window.shadowwinsDesktop.syncSvwbCardsViaBrowser('https://svwbmeta.com/cards');
-      if (!res.ok || res.cards.length === 0) {
-        onNotify(res.message || '未能从页面捕获到卡牌数据');
-        return;
-      }
-      const imported = await api.importCards(res.cards, false);
-      onNotify(`Electron 浏览器同步成功：已自动入库 ${imported.imported} 张影之诗2卡牌与卡图 URL！`);
-      await loadCards();
-    } catch (e) {
-      onNotify(`浏览器桥接失败: ${(e as Error).message}`);
-    } finally {
-      setSyncing(false);
-    }
+  const handleClearCards = async () => {
+    const res = await api.clearCards(false);
+    onNotify(`已清空 ${res.deleted} 张卡牌缓存，请重新同步官方卡牌。`);
+    setSelectedIds(new Set());
+    await loadCards();
   };
 
   const handleBuildTemplates = async () => {
@@ -198,7 +199,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
   const handleSaveAsKeyCardRule = async () => {
     if (selectedCards.length === 0) return;
     if (!targetArchetype.trim()) {
-      onNotify('请先输入目标卡组名称（例如：进化妖、土法、抉择梦）');
+      onNotify('请先输入目标卡组名称');
       return;
     }
     const cardNames = selectedCards.map((c) => c.name);
@@ -215,7 +216,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
         priority: 20,
         condition_groups: conditionGroups,
         key_card_ids: selectedCards.map((c) => c.card_id),
-        notes: `从卡牌图鉴直选创建（${ruleLogic} 逻辑）`,
+        notes: `从官方卡牌图鉴直选创建（${ruleLogic} 逻辑）`,
       });
       const withImg = selectedCards.filter((c) => c.image_url).map((c) => c.card_id);
       if (withImg.length > 0) {
@@ -239,7 +240,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
         return;
       }
       const res = await api.importCards(arr, false);
-      onNotify(`已手动导入 ${res.imported} 张卡牌`);
+      onNotify(`已导入 ${res.imported} 张官方卡牌`);
       setShowImportJson(false);
       setRawJsonInput('');
       await loadCards();
@@ -252,20 +253,27 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <div className="page-header">
         <div>
-          <h1 className="page-title">影之诗2 卡牌图鉴与关键卡收集</h1>
+          <h1 className="page-title">影之诗2 官方卡牌图鉴与关键卡收集</h1>
           <p className="page-subtitle t-grad-secondary">
-            直连 https://svwbmeta.com/cards 同步全量卡牌与卡图 URL，支持按卡包、费用、职业、类型、稀有度、模板状态多维组合筛选，跨筛选条件连续勾选卡牌一键组建卡组关键卡集。
+            支持直连 / Electron 浏览器穿透同步 svwbmeta.com/cards 与备用源 sva.hypd.asia 官方卡牌及卡图，按卡包、费用、职业、类型、稀有度多维筛选并一键构建关键卡集。
           </p>
         </div>
         <div className="toolbar-row">
-          <button className="btn btn-primary" onClick={handleDirectSync} disabled={syncing}>
-            <span>{syncing ? '同步中...' : '同步 svwbmeta.com/cards'}</span>
-          </button>
-          <button className="btn" onClick={handleElectronBrowserSync} disabled={syncing}>
-            <span>Electron 浏览器穿透同步</span>
+          <select className="input-field" style={{ width: 215 }} value={sourceUrl} onChange={(e) => setSourceUrl(e.target.value)}>
+            {DATA_SOURCES.map((s) => (
+              <option key={s.id} value={s.url}>
+                {s.label}
+              </option>
+            ))}
+          </select>
+          <button className="btn btn-primary" onClick={() => handleSyncOfficial(sourceUrl)} disabled={syncing}>
+            <span>{syncing ? '正在同步官方卡牌...' : '同步官方卡牌与卡图'}</span>
           </button>
           <button className="btn" onClick={() => setShowImportJson((v) => !v)}>
-            <span>JSON 批量导入</span>
+            <span>JSON 导入</span>
+          </button>
+          <button className="btn" onClick={handleClearCards}>
+            <span>清空卡库</span>
           </button>
           <button className="btn" onClick={onJumpToRules}>
             <span>查看关键卡规则</span>
@@ -275,11 +283,11 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
 
       {showImportJson && (
         <div className="card">
-          <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>粘贴 svwbmeta 卡牌 JSON 数据快速入库</h3>
+          <h3 style={{ margin: '0 0 8px', fontSize: 15 }}>粘贴官方卡牌 JSON 数据快速入库</h3>
           <textarea
             className="input-field"
             rows={5}
-            placeholder='[{"card_id":"101","name":"圣德芬","leader":"C","card_type":"minion","cost":6,"rarity":"Legendary","expansion":"第7弹","image_url":"https://..."}]'
+            placeholder='[{"card_id":"101","name":"官方卡名","leader":"W","card_type":"minion","cost":5,"rarity":"Legendary","expansion":"第1弹","image_url":"https://..."}]'
             value={rawJsonInput}
             onChange={(e) => setRawJsonInput(e.target.value)}
           />
@@ -296,7 +304,6 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
 
       {/* 完整多维筛选面板 */}
       <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {/* 第一行：搜索 + 卡包 + 模板状态 + 排序 + 重置 */}
         <div className="toolbar-row">
           <input
             className="input-field"
@@ -346,125 +353,96 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
           <span className="pill-badge">共 {cards.length} 张</span>
         </div>
 
-        {/* 第二行：职业多选 */}
         <div className="toolbar-row" style={{ gap: 6 }}>
-          <small className="t-grad-muted" style={{ minWidth: 46 }}>
-            职业：
-          </small>
-          <button
-            className={`btn ${selectedLeaders.length === 0 ? 'btn-primary' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12 }}
-            onClick={() => setSelectedLeaders([])}
-          >
+          <small className="t-grad-muted" style={{ minWidth: 46 }}>职业：</small>
+          <button className={`btn ${selectedLeaders.length === 0 ? 'btn-primary' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setSelectedLeaders([])}>
             <span>全部</span>
           </button>
-          {leaders.map((l) => {
-            const active = selectedLeaders.includes(l.code);
-            return (
-              <button
-                key={l.code}
-                className={`btn ${active ? 'btn-primary' : ''}`}
-                style={{ padding: '4px 10px', fontSize: 12 }}
-                onClick={() => toggleArr(setSelectedLeaders, l.code)}
-              >
-                <span>{l.zh}</span>
-              </button>
-            );
-          })}
+          {leaders.map((l) => (
+            <button
+              key={l.code}
+              className={`btn ${selectedLeaders.includes(l.code) ? 'btn-primary' : ''}`}
+              style={{ padding: '4px 10px', fontSize: 12 }}
+              onClick={() => toggleArr(setSelectedLeaders, l.code)}
+            >
+              <span>{l.zh}</span>
+            </button>
+          ))}
         </div>
 
-        {/* 第三行：费用多选 */}
         <div className="toolbar-row" style={{ gap: 6 }}>
-          <small className="t-grad-muted" style={{ minWidth: 46 }}>
-            费用：
-          </small>
-          <button
-            className={`btn ${selectedCosts.length === 0 ? 'btn-primary' : ''}`}
-            style={{ padding: '4px 10px', fontSize: 12 }}
-            onClick={() => setSelectedCosts([])}
-          >
+          <small className="t-grad-muted" style={{ minWidth: 46 }}>费用：</small>
+          <button className={`btn ${selectedCosts.length === 0 ? 'btn-primary' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setSelectedCosts([])}>
             <span>全部</span>
           </button>
-          {COST_PILLS.map((c) => {
-            const active = selectedCosts.includes(c);
-            return (
-              <button
-                key={c}
-                className={`btn ${active ? 'btn-primary' : ''}`}
-                style={{ padding: '4px 9px', fontSize: 12, minWidth: 34 }}
-                onClick={() => toggleArr(setSelectedCosts, c)}
-              >
-                <span>{c}</span>
-              </button>
-            );
-          })}
+          {COST_PILLS.map((c) => (
+            <button
+              key={c}
+              className={`btn ${selectedCosts.includes(c) ? 'btn-primary' : ''}`}
+              style={{ padding: '4px 9px', fontSize: 12, minWidth: 34 }}
+              onClick={() => toggleArr(setSelectedCosts, c)}
+            >
+              <span>{c}</span>
+            </button>
+          ))}
         </div>
 
-        {/* 第四行：类型多选 + 稀有度多选 */}
         <div className="toolbar-row" style={{ gap: 16 }}>
           <div className="toolbar-row" style={{ gap: 6 }}>
-            <small className="t-grad-muted" style={{ minWidth: 46 }}>
-              类型：
-            </small>
-            <button
-              className={`btn ${selectedTypes.length === 0 ? 'btn-primary' : ''}`}
-              style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={() => setSelectedTypes([])}
-            >
+            <small className="t-grad-muted" style={{ minWidth: 46 }}>类型：</small>
+            <button className={`btn ${selectedTypes.length === 0 ? 'btn-primary' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setSelectedTypes([])}>
               <span>全部</span>
             </button>
-            {TYPE_OPTIONS.map((t) => {
-              const active = selectedTypes.includes(t.value);
-              return (
-                <button
-                  key={t.value}
-                  className={`btn ${active ? 'btn-primary' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => toggleArr(setSelectedTypes, t.value)}
-                >
-                  <span>{t.label}</span>
-                </button>
-              );
-            })}
+            {TYPE_OPTIONS.map((t) => (
+              <button
+                key={t.value}
+                className={`btn ${selectedTypes.includes(t.value) ? 'btn-primary' : ''}`}
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => toggleArr(setSelectedTypes, t.value)}
+              >
+                <span>{t.label}</span>
+              </button>
+            ))}
           </div>
 
           <div className="toolbar-row" style={{ gap: 6 }}>
-            <small className="t-grad-muted" style={{ minWidth: 54 }}>
-              稀有度：
-            </small>
-            <button
-              className={`btn ${selectedRarities.length === 0 ? 'btn-primary' : ''}`}
-              style={{ padding: '4px 10px', fontSize: 12 }}
-              onClick={() => setSelectedRarities([])}
-            >
+            <small className="t-grad-muted" style={{ minWidth: 54 }}>稀有度：</small>
+            <button className={`btn ${selectedRarities.length === 0 ? 'btn-primary' : ''}`} style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => setSelectedRarities([])}>
               <span>全部</span>
             </button>
-            {RARITY_OPTIONS.map((r) => {
-              const active = selectedRarities.includes(r.value);
-              return (
-                <button
-                  key={r.value}
-                  className={`btn ${active ? 'btn-primary' : ''}`}
-                  style={{ padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => toggleArr(setSelectedRarities, r.value)}
-                >
-                  <span>{r.label}</span>
-                </button>
-              );
-            })}
+            {RARITY_OPTIONS.map((r) => (
+              <button
+                key={r.value}
+                className={`btn ${selectedRarities.includes(r.value) ? 'btn-primary' : ''}`}
+                style={{ padding: '4px 10px', fontSize: 12 }}
+                onClick={() => toggleArr(setSelectedRarities, r.value)}
+              >
+                <span>{r.label}</span>
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
       {/* 卡牌网格 */}
       {cards.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: '36px 20px' }}>
-          <p className="t-grad-muted" style={{ margin: '0 auto 12px' }}>
-            当前筛选条件下未找到匹配卡牌，可点击下方按钮清空筛选条件。
+        <div className="card" style={{ textAlign: 'center', padding: '42px 20px' }}>
+          <p className="t-grad-secondary" style={{ margin: '0 auto 14px', fontSize: 14 }}>
+            当前卡牌图鉴为空（已彻底移除旧项目手写外号演示卡）。点击下方按钮从官方数据源同步影之诗2全量卡牌与卡图：
           </p>
-          <button className="btn" onClick={resetAllFilters}>
-            <span>重置全部筛选</span>
-          </button>
+          <div className="toolbar-row" style={{ justifyContent: 'center' }}>
+            <button className="btn btn-primary" onClick={() => handleSyncOfficial('https://svwbmeta.com/cards')} disabled={syncing}>
+              <span>同步 svwbmeta.com/cards</span>
+            </button>
+            <button className="btn" onClick={() => handleSyncOfficial('https://sva.hypd.asia/')} disabled={syncing}>
+              <span>同步备用源 sva.hypd.asia</span>
+            </button>
+            {activeFilterCount > 0 && (
+              <button className="btn" onClick={resetAllFilters}>
+                <span>重置筛选</span>
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="sv-card-grid">
@@ -482,10 +460,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
                   ) : (
                     <div className="sv-card-placeholder">
                       <strong style={{ fontSize: 15 }}>{card.name}</strong>
-                      <small className="t-grad-muted">{card.name_en || '等待同步 svwbmeta 卡图'}</small>
-                      <small className="t-grad-accent">
-                        {RARITY_LABELS[card.rarity] ?? card.rarity} · {card.expansion || '未标卡包'}
-                      </small>
+                      <small className="t-grad-muted">{card.name_en || card.source}</small>
                     </div>
                   )}
                   <div className="sv-card-cost">
@@ -513,7 +488,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
         </div>
       )}
 
-      {/* 底部浮动已选关键卡操作栏（跨筛选保留已选卡牌） */}
+      {/* 底部浮动已选关键卡操作栏 */}
       {selectedCards.length > 0 && (
         <div className="floating-selection-bar">
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, flex: '1 1 320px' }}>
@@ -521,13 +496,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
               已选择 {selectedCards.length} 张关键卡：{selectedCards.map((c) => c.name).join('、')}
             </strong>
             <div className="toolbar-row">
-              <input
-                className="input-field"
-                style={{ width: 92 }}
-                placeholder="卡包ID"
-                value={targetSeason}
-                onChange={(e) => setTargetSeason(e.target.value)}
-              />
+              <input className="input-field" style={{ width: 92 }} placeholder="卡包ID" value={targetSeason} onChange={(e) => setTargetSeason(e.target.value)} />
               <select className="input-field" style={{ width: 108 }} value={targetLeader} onChange={(e) => setTargetLeader(e.target.value)}>
                 {leaders
                   .filter((l) => l.code !== 'C')
@@ -537,13 +506,7 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
                     </option>
                   ))}
               </select>
-              <input
-                className="input-field"
-                style={{ width: 170 }}
-                placeholder="输入卡组名 (如: 控龙)"
-                value={targetArchetype}
-                onChange={(e) => setTargetArchetype(e.target.value)}
-              />
+              <input className="input-field" style={{ width: 170 }} placeholder="输入卡组名" value={targetArchetype} onChange={(e) => setTargetArchetype(e.target.value)} />
               <select className="input-field" style={{ width: 132 }} value={ruleLogic} onChange={(e) => setRuleLogic(e.target.value as 'AND' | 'OR')}>
                 <option value="AND">同时命中 (AND)</option>
                 <option value="OR">任一命中 (OR)</option>

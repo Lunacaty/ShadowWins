@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import math
 from collections import Counter, defaultdict
 from typing import Any, Optional
 
@@ -9,13 +10,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib import font_manager
 
-from app.config import LEADER_CODE_TO_ZH
+from app.config import BASE_DIR, LEADER_CODE_TO_ZH
 from app.database import get_conn
 from app.models import PieExportRequest
 
 
 def _configure_cjk_font() -> None:
-    from app.config import BASE_DIR
     bundled_font = BASE_DIR / "assets" / "SimHei.ttf"
     if bundled_font.exists():
         font_manager.fontManager.addfont(str(bundled_font))
@@ -92,16 +92,8 @@ def get_overview_analytics(
         for arch, cnt in archetype_counter.most_common()
     ]
 
-    daily_trend = [
-        {"date": d, "count": c}
-        for d, c in sorted(date_counter.items())
-    ]
-
-    top_players = [
-        {"author": a, "count": c}
-        for a, c in author_counter.most_common(12)
-    ]
-
+    daily_trend = [{"date": d, "count": c} for d, c in sorted(date_counter.items())]
+    top_players = [{"author": a, "count": c} for a, c in author_counter.most_common(12)]
     classified_count = sum(cnt for arch, cnt in archetype_counter.items() if arch not in ("未分类", "无效图片"))
 
     return {
@@ -123,14 +115,7 @@ def get_overview_analytics(
     }
 
 
-def get_player_retention_analytics(
-    prev_season: str,
-    curr_season: str,
-) -> dict[str, Any]:
-    """
-    原 SVCardRecog/util/processResult.py + analysis.py 的完整 SQL 化升级版：
-    统计跨弹活跃玩家、连续活跃占比、多次上传玩家、同弹重复上传相同卡组玩家、专精玩家榜。
-    """
+def get_player_retention_analytics(prev_season: str, curr_season: str) -> dict[str, Any]:
     with get_conn() as conn:
         prev_rows = conn.execute(
             "SELECT author, archetype_name FROM deck_records WHERE season_id = ? AND author != ''",
@@ -156,8 +141,7 @@ def get_player_retention_analytics(
     hyperactive_users = [u for u, decks in curr_users.items() if sum(decks.values()) > 1]
     same_deck_repeat_users = [u for u, decks in curr_users.items() if any(v > 1 for v in decks.values())]
     cross_season_same_deck_users = [
-        u for u in returning_users
-        if set(curr_users[u].keys()) & set(prev_users[u].keys())
+        u for u in returning_users if set(curr_users[u].keys()) & set(prev_users[u].keys())
     ]
 
     leaderboard = []
@@ -198,8 +182,25 @@ def get_player_retention_analytics(
     }
 
 
+def _relax_y_positions(items: list[dict[str, Any]], min_gap: float = 0.16, y_min: float = -1.25, y_max: float = 1.25) -> None:
+    items.sort(key=lambda x: x["ty"])
+    for i in range(1, len(items)):
+        if items[i]["ty"] - items[i - 1]["ty"] < min_gap:
+            items[i]["ty"] = items[i - 1]["ty"] + min_gap
+    # 若超出顶部则整体回压
+    if items and items[-1]["ty"] > y_max:
+        shift = items[-1]["ty"] - y_max
+        for it in items:
+            it["ty"] -= shift
+        for i in range(len(items) - 2, -1, -1):
+            if items[i + 1]["ty"] - items[i]["ty"] < min_gap:
+                items[i]["ty"] = items[i + 1]["ty"] - min_gap
+    for it in items:
+        it["ty"] = max(y_min, min(y_max, it["ty"]))
+
+
 def render_pie_chart_png(req: PieExportRequest) -> bytes:
-    """后端高清卡组饼图导出（Matplotlib 300 DPI PNG，支持主题色板与小占比自动合并）。"""
+    """后端 300 DPI 高清饼图导出：采用饼周辐射引线标注，每块直接连线指向外周卡组名与占比。"""
     _configure_cjk_font()
     overview = get_overview_analytics(season_id=req.season_id, leader=req.leader)
     raw_items = (
@@ -212,7 +213,6 @@ def render_pie_chart_png(req: PieExportRequest) -> bytes:
         raw_items = [{"name": "暂无数据", "count": 1, "percent": 100.0}]
         total = 1
 
-    # 合并低于阈值的长尾卡组为「其他」
     merged: list[dict[str, Any]] = []
     other_cnt = 0
     for item in raw_items:
@@ -234,43 +234,74 @@ def render_pie_chart_png(req: PieExportRequest) -> bytes:
     fg_color = "#e8eefc" if req.dark_mode else "#1f2937"
     sub_color = "#9bb0d3" if req.dark_mode else "#5b6575"
 
-    fig = plt.figure(figsize=(req.width / 150.0, req.height / 150.0), dpi=180, facecolor=bg_color)
-    ax = fig.add_axes([0.05, 0.08, 0.56, 0.78], facecolor=bg_color)
+    fig = plt.figure(figsize=(req.width / 140.0, req.height / 140.0), dpi=200, facecolor=bg_color)
+    ax = fig.add_axes([0.04, 0.04, 0.92, 0.82], facecolor=bg_color)
+    ax.set_xlim(-2.35, 2.35)
+    ax.set_ylim(-1.42, 1.42)
+    ax.set_aspect("equal")
+    ax.axis("off")
 
     values = [x["count"] for x in merged]
     wedges, _ = ax.pie(
         values,
+        radius=0.88,
         colors=colors,
         startangle=140,
         counterclock=False,
-        wedgeprops={"linewidth": 2.0, "edgecolor": bg_color, "width": 0.52},
+        wedgeprops={"linewidth": 2.0, "edgecolor": bg_color, "width": 0.44},
     )
 
-    ax.text(0, 0.07, f"{total}", ha="center", va="center", fontsize=24, fontweight="bold", color=fg_color)
-    ax.text(0, -0.11, "总计卡组样本", ha="center", va="center", fontsize=10, color=sub_color)
+    ax.text(0, 0.07, f"{total}", ha="center", va="center", fontsize=22, fontweight="bold", color=fg_color)
+    ax.text(0, -0.10, "总计样本", ha="center", va="center", fontsize=9.5, color=sub_color)
 
-    legend_labels = [
-        f"{x['name']}   {x['count']} ({x['count'] / total * 100:.1f}%)"
-        for x in merged
-    ]
-    leg = fig.legend(
-        wedges,
-        legend_labels,
-        loc="center left",
-        bbox_to_anchor=(0.63, 0.47),
-        frameon=False,
-        fontsize=10.5,
-        labelspacing=0.95,
-    )
-    for txt in leg.get_texts():
-        txt.set_color(fg_color)
+    left_labels: list[dict[str, Any]] = []
+    right_labels: list[dict[str, Any]] = []
+    for idx, (wedge, item) in enumerate(zip(wedges, merged)):
+        ang = (wedge.theta1 + wedge.theta2) / 2.0
+        rad = math.radians(ang)
+        x0, y0 = 0.89 * math.cos(rad), 0.89 * math.sin(rad)
+        xk, yk = 1.07 * math.cos(rad), 1.07 * math.sin(rad)
+        side = "right" if math.cos(rad) >= 0 else "left"
+        pct = item["count"] / total * 100.0
+        entry = {
+            "x0": x0, "y0": y0, "xk": xk, "yk": yk, "ty": yk,
+            "side": side, "color": colors[idx],
+            "label": f"{item['name']}  {item['count']} ({pct:.1f}%)",
+        }
+        (right_labels if side == "right" else left_labels).append(entry)
+
+    _relax_y_positions(left_labels)
+    _relax_y_positions(right_labels)
+
+    for entry in left_labels + right_labels:
+        is_right = entry["side"] == "right"
+        tx = 1.32 if is_right else -1.32
+        ha = "left" if is_right else "right"
+        ax.plot(
+            [entry["x0"], entry["xk"], tx],
+            [entry["y0"], entry["ty"], entry["ty"]],
+            color=entry["color"],
+            linewidth=1.6,
+            alpha=0.9,
+        )
+        ax.scatter([tx], [entry["ty"]], s=26, color=entry["color"], zorder=5)
+        ax.text(
+            tx + (0.06 if is_right else -0.06),
+            entry["ty"],
+            entry["label"],
+            ha=ha,
+            va="center",
+            fontsize=10.0,
+            fontweight="bold",
+            color=fg_color,
+        )
 
     title_text = req.title or (
-        f"ShadowWins 卡组环境占比饼图"
+        "ShadowWins 卡组环境占比饼图"
         + (f" · 卡包 {req.season_id}" if req.season_id and req.season_id != "all" else "")
     )
-    fig.suptitle(title_text, x=0.05, y=0.94, ha="left", fontsize=17, fontweight="bold", color=fg_color)
-    fig.text(0.05, 0.895, "Generated by ShadowWins Studio · Shadowverse: Worlds Beyond Meta Analytics", fontsize=9.5, color=sub_color)
+    fig.suptitle(title_text, x=0.5, y=0.95, ha="center", fontsize=16.5, fontweight="bold", color=fg_color)
+    fig.text(0.5, 0.905, "Generated by ShadowWins Studio · Shadowverse: Worlds Beyond Meta Analytics", ha="center", fontsize=9, color=sub_color)
 
     buf = io.BytesIO()
     fig.savefig(buf, format="png", facecolor=bg_color)
