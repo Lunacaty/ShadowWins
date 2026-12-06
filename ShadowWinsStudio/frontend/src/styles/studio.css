@@ -41,6 +41,10 @@
   border-radius: var(--pill-radius);
   border: 1px solid var(--border-subtle);
   background: var(--accent-soft);
+  /* 全局 text-gradient 规则把 span 设为透明并靠渐变背景显示；
+     这里 pill 自带实心背景会盖掉渐变，必须显式回填文字色，否则与卡片背景同色看不见 */
+  color: var(--ink-primary-end);
+  -webkit-text-fill-color: var(--ink-primary-end);
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
