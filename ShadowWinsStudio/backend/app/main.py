@@ -1,0 +1,75 @@
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.config import GROUPS, GROUP_LABELS, LEADERS, MPS, STREAK_OPTIONS
+from app.database import get_setting, init_db, set_setting
+from app.models import SettingsUpdate
+from app.routers import analytics, cards, recognition, rules, scraper
+from app.services.seed_data import seed_starter_workspace
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    seed_starter_workspace()
+    yield
+
+
+app = FastAPI(
+    title="ShadowWins Studio API",
+    version="2.0.0",
+    description="Shadowverse: Worlds Beyond 连胜采集、svwbmeta 卡图同步、OpenCV 识别与环境统计分析统一后端",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(cards.router)
+app.include_router(rules.router)
+app.include_router(scraper.router)
+app.include_router(recognition.router)
+app.include_router(analytics.router)
+
+
+@app.get("/api/health")
+def health():
+    return {"ok": True, "service": "ShadowWins Studio Backend", "version": "2.0.0"}
+
+
+@app.get("/api/meta")
+def meta():
+    return {
+        "leaders": LEADERS,
+        "mps": MPS,
+        "groups": GROUPS,
+        "group_labels": GROUP_LABELS,
+        "streak_options": STREAK_OPTIONS,
+        "settings": {
+            "proxy": get_setting("proxy", ""),
+            "svwbmeta_url": get_setting("svwbmeta_url", "https://svwbmeta.com/cards"),
+            "default_season_id": get_setting("default_season_id", "67"),
+            "recognition_threshold": get_setting("recognition_threshold", 0.75),
+        },
+    }
+
+
+@app.put("/api/settings")
+def update_settings(req: SettingsUpdate):
+    if req.proxy is not None:
+        set_setting("proxy", req.proxy.strip())
+    if req.svwbmeta_url is not None:
+        set_setting("svwbmeta_url", req.svwbmeta_url.strip())
+    if req.default_season_id is not None:
+        set_setting("default_season_id", req.default_season_id.strip())
+    if req.recognition_threshold is not None:
+        set_setting("recognition_threshold", float(req.recognition_threshold))
+    return {"ok": True}

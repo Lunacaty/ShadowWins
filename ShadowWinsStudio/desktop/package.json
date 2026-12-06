@@ -1,0 +1,47 @@
+{
+  "name": "shadowwins-studio-desktop",
+  "version": "2.0.0",
+  "description": "ShadowWins Studio — Electron 桌面端壳（自动托管 Python 后端与 svwbmeta 内置浏览器同步桥）",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc && electron .",
+    "start": "electron .",
+    "dist:win": "npm run build && electron-builder --win",
+    "dist:mac": "npm run build && electron-builder --mac"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^22.5.0",
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.6.3"
+  },
+  "build": {
+    "appId": "com.lunacaty.shadowwins.studio",
+    "productName": "ShadowWins Studio",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../frontend/dist",
+        "to": "frontend"
+      },
+      {
+        "from": "../backend",
+        "to": "backend",
+        "filter": [
+          "**/*",
+          "!data/**",
+          "!__pycache__/**",
+          "!**/*.pyc"
+        ]
+      }
+    ]
+  }
+}

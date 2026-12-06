@@ -1,0 +1,238 @@
+/* ==========================================================================
+   Whole-Paragraph Subtle Text-Gradient System — All 20 Themes
+   ========================================================================== */
+:root, [data-theme='jasmine'] {
+  --ink-primary-start: #3e8a66; --ink-primary-end: #1d4d37;
+  --ink-secondary-start: #548f74; --ink-secondary-end: #31614c;
+  --ink-accent-start: #3ea87c; --ink-accent-end: #1a7550;
+  --ink-muted-start: #699c85; --ink-muted-end: #46705d;
+  --ink-on-accent-start: #eef9f3; --ink-on-accent-end: #d5f0e2;
+}
+[data-theme='hydrangea'] {
+  --ink-primary-start: #336eb8; --ink-primary-end: #173a66;
+  --ink-secondary-start: #4e82bd; --ink-secondary-end: #2d5685;
+  --ink-accent-start: #4b8ad4; --ink-accent-end: #215da3;
+  --ink-muted-start: #628db8; --ink-muted-end: #40668c;
+  --ink-on-accent-start: #f0f6ff; --ink-on-accent-end: #d6e7ff;
+}
+[data-theme='ink-wash'] {
+  --ink-primary-start: #756a60; --ink-primary-end: #38322c;
+  --ink-secondary-start: #85796e; --ink-secondary-end: #4d453e;
+  --ink-accent-start: #c95547; --ink-accent-end: #94291d;
+  --ink-muted-start: #918579; --ink-muted-end: #5e554c;
+  --ink-on-accent-start: #fcf4ef; --ink-on-accent-end: #f2dfd4;
+}
+[data-theme='snow-night'] {
+  --ink-primary-start: #cfe4fa; --ink-primary-end: #82b4e8;
+  --ink-secondary-start: #b5d3f2; --ink-secondary-end: #6e9fd1;
+  --ink-accent-start: #a6d4ff; --ink-accent-end: #529ce6;
+  --ink-muted-start: #9cb9d9; --ink-muted-end: #5f82a8;
+  --ink-on-accent-start: #0c192d; --ink-on-accent-end: #173052;
+}
+[data-theme='sketch'] {
+  --ink-primary-start: #55678a; --ink-primary-end: #29354d;
+  --ink-secondary-start: #6b7c9c; --ink-secondary-end: #3f4d69;
+  --ink-accent-start: #4f83cc; --ink-accent-end: #245394;
+  --ink-muted-start: #7d8ba6; --ink-muted-end: #525f78;
+  --ink-on-accent-start: #f4f8ff; --ink-on-accent-end: #d7e5fb;
+}
+[data-theme='collage'] {
+  --ink-primary-start: #3d3436; --ink-primary-end: #141011;
+  --ink-secondary-start: #5c4b4e; --ink-secondary-end: #2e2426;
+  --ink-accent-start: #e62e34; --ink-accent-end: #a61217;
+  --ink-muted-start: #7a6366; --ink-muted-end: #4a3a3c;
+  --ink-on-accent-start: #ffffff; --ink-on-accent-end: #ffe2e2;
+}
+[data-theme='parchment'] {
+  --ink-primary-start: #94683d; --ink-primary-end: #4f351c;
+  --ink-secondary-start: #a37950; --ink-secondary-end: #614529;
+  --ink-accent-start: #bf5e3f; --ink-accent-end: #82321a;
+  --ink-muted-start: #ad8863; --ink-muted-end: #6e5236;
+  --ink-on-accent-start: #fdf5e8; --ink-on-accent-end: #f0dcc0;
+}
+[data-theme='ukiyo-e'] {
+  --ink-primary-start: #3c6799; --ink-primary-end: #1b3657;
+  --ink-secondary-start: #537ba6; --ink-secondary-end: #2f5073;
+  --ink-accent-start: #d4573f; --ink-accent-end: #992d1a;
+  --ink-muted-start: #6888ab; --ink-muted-end: #435e7a;
+  --ink-on-accent-start: #fdf6ec; --ink-on-accent-end: #f2dfc8;
+}
+[data-theme='cosmos'] {
+  --ink-primary-start: #d2dbff; --ink-primary-end: #8b9be8;
+  --ink-secondary-start: #b6c2f5; --ink-secondary-end: #7384cf;
+  --ink-accent-start: #c4c0ff; --ink-accent-end: #7772eb;
+  --ink-muted-start: #9ca9db; --ink-muted-end: #6371a8;
+  --ink-on-accent-start: #0b0e24; --ink-on-accent-end: #1b214a;
+}
+[data-theme='cyberpunk'] {
+  --ink-primary-start: #bdf0fc; --ink-primary-end: #63c7e0;
+  --ink-secondary-start: #9fdced; --ink-secondary-end: #52adc7;
+  --ink-accent-start: #ffa8d6; --ink-accent-end: #e34b9c;
+  --ink-muted-start: #91bdd1; --ink-muted-end: #55859c;
+  --ink-on-accent-start: #12061c; --ink-on-accent-end: #260d38;
+}
+[data-theme='vaporwave'] {
+  --ink-primary-start: #6e46a6; --ink-primary-end: #381f5c;
+  --ink-secondary-start: #825bb5; --ink-secondary-end: #4e3178;
+  --ink-accent-start: #d94e9a; --ink-accent-end: #992165;
+  --ink-muted-start: #8f70ba; --ink-muted-end: #5d4282;
+  --ink-on-accent-start: #fff2fa; --ink-on-accent-end: #fbd6ed;
+}
+[data-theme='modern-tech'] {
+  --ink-primary-start: #3d6496; --ink-primary-end: #1b3557;
+  --ink-secondary-start: #5579a6; --ink-secondary-end: #304d73;
+  --ink-accent-start: #3b85eb; --ink-accent-end: #1554b0;
+  --ink-muted-start: #6888b0; --ink-muted-end: #435d7d;
+  --ink-on-accent-start: #f2f7ff; --ink-on-accent-end: #d6e7ff;
+}
+[data-theme='adventure'] {
+  --ink-primary-start: #966335; --ink-primary-end: #4f3116;
+  --ink-secondary-start: #a67649; --ink-secondary-end: #614123;
+  --ink-accent-start: #e3793b; --ink-accent-end: #a84713;
+  --ink-muted-start: #b0865d; --ink-muted-end: #6e5033;
+  --ink-on-accent-start: #fff7ed; --ink-on-accent-end: #fce2c7;
+}
+[data-theme='anime-fantasy'] {
+  --ink-primary-start: #6148a6; --ink-primary-end: #31215e;
+  --ink-secondary-start: #765eb8; --ink-secondary-end: #463578;
+  --ink-accent-start: #8c5ee0; --ink-accent-end: #572ca6;
+  --ink-muted-start: #8774bd; --ink-muted-end: #574785;
+  --ink-on-accent-start: #f6f2ff; --ink-on-accent-end: #e2d6ff;
+}
+[data-theme='chibi'] {
+  --ink-primary-start: #9c4664; --ink-primary-end: #542133;
+  --ink-secondary-start: #ad5c78; --ink-secondary-end: #693446;
+  --ink-accent-start: #e86b93; --ink-accent-end: #b02e58;
+  --ink-muted-start: #b8738b; --ink-muted-end: #754656;
+  --ink-on-accent-start: #fff5f8; --ink-on-accent-end: #ffd9e6;
+}
+[data-theme='pixel-art'] {
+  --ink-primary-start: #4d7082; --ink-primary-end: #243a45;
+  --ink-secondary-start: #628496; --ink-secondary-end: #38515e;
+  --ink-accent-start: #389e66; --ink-accent-end: #17663b;
+  --ink-muted-start: #7593a3; --ink-muted-end: #4b6370;
+  --ink-on-accent-start: #f0faf4; --ink-on-accent-end: #d1f0df;
+}
+[data-theme='egyptian'] {
+  --ink-primary-start: #996833; --ink-primary-end: #523516;
+  --ink-secondary-start: #a87a48; --ink-secondary-end: #634424;
+  --ink-accent-start: #3376a8; --ink-accent-end: #15466b;
+  --ink-muted-start: #b38a5e; --ink-muted-end: #705334;
+  --ink-on-accent-start: #f5f0e1; --ink-on-accent-end: #e3d6b8;
+}
+[data-theme='winxp'] {
+  --ink-primary-start: #244066; --ink-primary-end: #142742;
+  --ink-secondary-start: #3c5980; --ink-secondary-end: #263f61;
+  --ink-accent-start: #3f6699; --ink-accent-end: #274875;
+  --ink-muted-start: #546e8f; --ink-muted-end: #3b5373;
+  --ink-on-accent-start: #f5f8fc; --ink-on-accent-end: #dde7f5;
+}
+[data-theme='1999'] {
+  --ink-primary-start: #ede2cc; --ink-primary-end: #c9b48d;
+  --ink-secondary-start: #d9ccb4; --ink-secondary-end: #ab9978;
+  --ink-accent-start: #f0c97a; --ink-accent-end: #c9963e;
+  --ink-muted-start: #bfb29b; --ink-muted-end: #8f816a;
+  --ink-on-accent-start: #1c150c; --ink-on-accent-end: #332615;
+}
+[data-theme='pop-art'] {
+  --ink-primary-start: #2d3561; --ink-primary-end: #111324;
+  --ink-secondary-start: #475285; --ink-secondary-end: #242b4d;
+  --ink-accent-start: #eb2876; --ink-accent-end: #a80c4c;
+  --ink-muted-start: #5e6a94; --ink-muted-end: #384266;
+  --ink-on-accent-start: #ffffff; --ink-on-accent-end: #ffe5f0;
+}
+
+body { color: var(--ink-primary-end); }
+
+.t-grad, .kpi-value,
+h1, h2, h3, h4, h5, h6, p, span, label, th, td, li, a, strong, small, dt, dd, code, pre, blockquote {
+  background-image: linear-gradient(96deg, var(--ink-primary-start) 0%, var(--ink-primary-end) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+.t-grad-secondary {
+  background-image: linear-gradient(96deg, var(--ink-secondary-start) 0%, var(--ink-secondary-end) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+.t-grad-accent {
+  background-image: linear-gradient(96deg, var(--ink-accent-start) 0%, var(--ink-accent-end) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+.t-grad-muted {
+  background-image: linear-gradient(96deg, var(--ink-muted-start) 0%, var(--ink-muted-end) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+.btn-primary > span, .t-grad-on-accent {
+  background-image: linear-gradient(96deg, var(--ink-on-accent-start) 0%, var(--ink-on-accent-end) 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-fill-color: transparent;
+}
+input, textarea, select { color: var(--ink-primary-end); -webkit-text-fill-color: var(--ink-primary-end); }
+
+h1, h2, h3, h4, h5, h6, p, label, small, .kpi-value { width: fit-content; max-width: 100%; }
+
+/* WinXP：侧栏为经典 Luna 深蓝渐变，使用高对比实心白字（避免透明渐变+阴影发虚） */
+[data-theme='winxp'] .sidebar .nav-item,
+[data-theme='winxp'] .sidebar h1,
+[data-theme='winxp'] .sidebar p,
+[data-theme='winxp'] .sidebar span,
+[data-theme='winxp'] .sidebar button span,
+[data-theme='winxp'] .sidebar .t-grad-secondary,
+[data-theme='winxp'] .sidebar .t-grad-accent {
+  background-image: none;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+}
+[data-theme='winxp'] .sidebar small,
+[data-theme='winxp'] .sidebar .t-grad-muted {
+  background-image: none;
+  color: #dce9ff;
+  -webkit-text-fill-color: #dce9ff;
+}
+[data-theme='winxp'] .sidebar .nav-item {
+  text-shadow: 0 1px 1px rgba(0, 20, 64, 0.45);
+}
+[data-theme='winxp'] .sidebar .nav-item.active {
+  background: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.85);
+}
+[data-theme='winxp'] .sidebar .nav-item:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+/* 侧栏底部主题切换卡片在 WinXP 下是浅底，恢复深色字以免白字看不见；当前激活按钮恢复白字 */
+[data-theme='winxp'] .sidebar .card,
+[data-theme='winxp'] .sidebar .card span,
+[data-theme='winxp'] .sidebar .card p,
+[data-theme='winxp'] .sidebar .card button span {
+  background-image: none;
+  color: #102545; -webkit-text-fill-color: #102545;
+  text-shadow: none;
+}
+[data-theme='winxp'] .sidebar .card .btn-primary span {
+  background-image: none;
+  color: #ffffff; -webkit-text-fill-color: #ffffff;
+}
+[data-theme='winxp'] .sidebar .card .t-grad-muted,
+[data-theme='winxp'] .sidebar .card p.t-grad-muted {
+  color: #325282; -webkit-text-fill-color: #325282;
+}
+
+/* 红白拼贴：激活导航项采用高反差朱红实底，内部文字切换为冷白微渐变以保持清晰可读 */
+[data-theme='collage'] .sidebar .nav-item.active span,
+[data-theme='collage'] .sidebar .nav-item.active small,
+[data-theme='collage'] .sidebar .nav-item.active .t-grad-muted {
+  background-image: linear-gradient(96deg, #ffffff 0%, #ffe0e0 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+}
+
+/* 波普艺术：激活导航项采用高饱和明黄底+墨黑硬描边，保持高对比深墨字 */
+[data-theme='pop-art'] .sidebar .nav-item.active span {
+  background-image: linear-gradient(96deg, #1b2244 0%, #0b0d1a 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+}
+[data-theme='pop-art'] .sidebar .nav-item.active small,
+[data-theme='pop-art'] .sidebar .nav-item.active .t-grad-muted {
+  background-image: linear-gradient(96deg, #3c4673 0%, #1d2442 100%);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; -webkit-text-fill-color: transparent;
+}
