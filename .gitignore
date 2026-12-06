@@ -1,0 +1,28 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+
+# --- IDE / 编辑器 ---
+.idea/
+*.iml
+.vscode/
+
+# --- Java / Maven 构建产物 ---
+target/
+*.class
+*.jar
+*.war
+
+# --- 运行期数据（抓取的卡组图、玩家用户名、识别结果）---
+SVCardRecog/data/
+
+# --- 系统文件 ---
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# --- 本地 git 备份 ---
+_nested_git_backup/
