@@ -25,6 +25,8 @@ def list_cards(
     only_with_image: bool = Query(default=False),
     only_with_templates: bool = Query(default=False),
     sort_by: str = Query(default="cost_asc", description="cost_asc | cost_desc | rarity_desc | name_asc"),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=48, ge=12, le=200),
 ):
     sql = "SELECT * FROM cards WHERE 1=1"
     params: list = []
@@ -97,10 +99,16 @@ def list_cards(
         "rarity_desc": "CASE rarity WHEN 'Legendary' THEN 4 WHEN 'Gold' THEN 3 WHEN 'Silver' THEN 2 ELSE 1 END DESC, cost ASC, name ASC",
         "name_asc": "name ASC, cost ASC",
     }
-    sql += f" ORDER BY {order_map.get(sort_by, 'cost ASC, name ASC')}"
+    where_sql = sql
+    sql += f" ORDER BY {order_map.get(sort_by, 'cost ASC, name ASC')} LIMIT ? OFFSET ?"
+    params_page = list(params) + [page_size, max(0, page - 1) * page_size]
 
     with get_conn() as conn:
-        rows = conn.execute(sql, tuple(params)).fetchall()
+        total = conn.execute(
+            where_sql.replace("SELECT * FROM cards", "SELECT COUNT(*) AS c FROM cards", 1),
+            tuple(params),
+        ).fetchone()["c"]
+        rows = conn.execute(sql, tuple(params_page)).fetchall()
         expansions = [
             r["expansion"]
             for r in conn.execute("SELECT DISTINCT expansion FROM cards WHERE expansion != '' ORDER BY expansion DESC").fetchall()
@@ -129,7 +137,14 @@ def list_cards(
         }
         for r in rows
     ]
-    return {"cards": items, "total": len(items), "expansions": expansions, "rarities": rarities}
+    return {
+        "cards": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "expansions": expansions,
+        "rarities": rarities,
+    }
 
 
 @router.post("/sync")

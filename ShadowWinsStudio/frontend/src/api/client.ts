@@ -64,14 +64,19 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  listCards: (params: Record<string, string | boolean | undefined> = {}) => {
+  listCards: (params: Record<string, string | number | boolean | undefined> = {}) => {
     const qs = new URLSearchParams();
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== '' && v !== 'all') qs.set(k, String(v));
     });
-    return request<{ cards: CardItem[]; total: number; expansions: string[]; rarities?: string[] }>(
-      `/api/cards?${qs.toString()}`,
-    );
+    return request<{
+      cards: CardItem[];
+      total: number;
+      page: number;
+      page_size: number;
+      expansions: string[];
+      rarities?: string[];
+    }>(`/api/cards?${qs.toString()}`);
   },
 
   syncSvwbCards: (payload: { url?: string; proxy?: string }) =>
@@ -236,11 +241,12 @@ export const api = {
     }),
 
   // 分析与导出
-  overview: (season_id?: string, leader?: string, group_name?: string) => {
+  overview: (season_id?: string, leader?: string, group_name?: string, job_id?: string) => {
     const qs = new URLSearchParams();
     if (season_id && season_id !== 'all') qs.set('season_id', season_id);
     if (leader && leader !== 'all') qs.set('leader', leader);
     if (group_name && group_name !== 'all') qs.set('group_name', group_name);
+    if (job_id && job_id !== 'all') qs.set('job_id', job_id);
     return request<OverviewAnalytics>(`/api/analytics/overview?${qs.toString()}`);
   },
 
@@ -251,6 +257,7 @@ export const api = {
 
   exportPiePngBackend: async (payload: {
     season_id?: string;
+    job_id?: string;
     leader?: string;
     group_by: 'archetype' | 'leader';
     title?: string;
@@ -267,8 +274,12 @@ export const api = {
     return res.blob();
   },
 
-  exportCsvUrl: (season_id?: string) =>
-    `${API_BASE}/api/analytics/export-csv${season_id && season_id !== 'all' ? `?season_id=${encodeURIComponent(season_id)}` : ''}`,
+  exportCsvUrl: (season_id?: string, job_id?: string) => {
+    const qs = new URLSearchParams();
+    if (season_id && season_id !== 'all') qs.set('season_id', season_id);
+    if (job_id && job_id !== 'all') qs.set('job_id', job_id);
+    return `${API_BASE}/api/analytics/export-csv${qs.toString() ? `?${qs.toString()}` : ''}`;
+  },
 
   seedDemo: () => request<{ ok: boolean; cards: number; rules: number; records: number }>('/api/analytics/seed-demo', { method: 'POST' }),
   clearDemo: () => request<{ ok: boolean; deleted: number }>('/api/analytics/clear-demo', { method: 'DELETE' }),

@@ -23,8 +23,9 @@ def overview(
     season_id: Optional[str] = Query(default=None),
     leader: Optional[str] = Query(default=None),
     group_name: Optional[str] = Query(default=None),
+    job_id: Optional[str] = Query(default=None),
 ):
-    return get_overview_analytics(season_id=season_id, leader=leader, group_name=group_name)
+    return get_overview_analytics(season_id=season_id, leader=leader, group_name=group_name, job_id=job_id)
 
 
 @router.get("/retention")
@@ -46,12 +47,18 @@ def export_pie_png(req: PieExportRequest):
 
 
 @router.get("/export-csv")
-def export_csv(season_id: Optional[str] = Query(default=None)):
-    sql = "SELECT season_id, record_date, leader, group_name, mp, win_streak, author, archetype_name, confidence, recognized_cards_json FROM deck_records"
+def export_csv(
+    season_id: Optional[str] = Query(default=None),
+    job_id: Optional[str] = Query(default=None),
+):
+    sql = "SELECT season_id, record_date, leader, group_name, mp, win_streak, author, archetype_name, confidence, recognized_cards_json FROM deck_records WHERE 1=1"
     params = []
     if season_id and season_id != "all":
-        sql += " WHERE season_id = ?"
+        sql += " AND season_id = ?"
         params.append(season_id)
+    if job_id and job_id != "all":
+        sql += " AND job_id = ?"
+        params.append(job_id)
     sql += " ORDER BY record_date DESC, id DESC"
 
     with get_conn() as conn:

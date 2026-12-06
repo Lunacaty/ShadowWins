@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import json
 import math
 from collections import Counter, defaultdict
 from typing import Any, Optional
@@ -30,16 +31,70 @@ def _configure_cjk_font() -> None:
     plt.rcParams["axes.unicode_minus"] = False
 
 
+def list_scrape_batches(season_id: Optional[str] = None) -> list[dict[str, Any]]:
+    """列出各次连胜采集（scrape_jobs）作为可选批次；同一卡包可有多批次（不同查询日期）。"""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT job_id, status, params_json, total_records, diamond_records, created_at, updated_at
+            FROM scrape_jobs
+            WHERE total_records > 0 AND job_id != 'seed_demo'
+            ORDER BY created_at DESC
+            """
+        ).fetchall()
+
+    batches: list[dict[str, Any]] = []
+    for r in rows:
+        try:
+            params = json.loads(r["params_json"] or "{}")
+        except Exception:
+            params = {}
+        sid = str(params.get("season_id") or "")
+        if season_id and season_id != "all" and sid != season_id:
+            continue
+        start = str(params.get("start_date") or "")
+        end = str(params.get("end_date") or "")
+        mp = str(params.get("mp") or "")
+        group = str(params.get("group") or "")
+        streak = str(params.get("more") or "")
+        span = f"{start} ~ {end}" if start and end else (start or end)
+        label = span or f"任务 {r['job_id'][:8]}"
+        extra = " / ".join(x for x in (mp, group, f"连胜{streak}" if streak else "") if x)
+        if extra:
+            label += f" · {extra}"
+        label += f" · {r['total_records']} 条 · {str(r['created_at'])[:16].replace('T', ' ')}"
+        batches.append({
+            "job_id": r["job_id"],
+            "season_id": sid,
+            "status": r["status"],
+            "start_date": start,
+            "end_date": end,
+            "mp": mp,
+            "group": group,
+            "win_streak": streak,
+            "total_records": r["total_records"],
+            "diamond_records": r["diamond_records"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+            "label": label,
+        })
+    return batches
+
+
 def get_overview_analytics(
     season_id: Optional[str] = None,
     leader: Optional[str] = None,
     group_name: Optional[str] = None,
+    job_id: Optional[str] = None,
 ) -> dict[str, Any]:
     sql = "SELECT * FROM deck_records WHERE 1=1"
     params: list[Any] = []
     if season_id and season_id != "all":
         sql += " AND season_id = ?"
         params.append(season_id)
+    if job_id and job_id != "all":
+        sql += " AND job_id = ?"
+        params.append(job_id)
     if leader and leader != "all":
         sql += " AND leader = ?"
         params.append(leader)
@@ -108,6 +163,8 @@ def get_overview_analytics(
             "rule_count": rule_count,
         },
         "available_seasons": seasons,
+        "available_batches": list_scrape_batches(season_id),
+        "active_batch": job_id or "all",
         "leader_distribution": leader_distribution,
         "archetype_distribution": archetype_distribution,
         "daily_trend": daily_trend,
@@ -202,7 +259,7 @@ def _relax_y_positions(items: list[dict[str, Any]], min_gap: float = 0.16, y_min
 def render_pie_chart_png(req: PieExportRequest) -> bytes:
     """后端 300 DPI 高清饼图导出：采用饼周辐射引线标注，每块直接连线指向外周卡组名与占比。"""
     _configure_cjk_font()
-    overview = get_overview_analytics(season_id=req.season_id, leader=req.leader)
+    overview = get_overview_analytics(season_id=req.season_id, leader=req.leader, job_id=req.job_id)
     raw_items = (
         overview["leader_distribution"]
         if req.group_by == "leader"

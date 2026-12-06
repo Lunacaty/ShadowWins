@@ -105,6 +105,22 @@ export interface DeckRecord {
   verified: boolean;
 }
 
+export interface ScrapeBatch {
+  job_id: string;
+  season_id: string;
+  status: string;
+  start_date: string;
+  end_date: string;
+  mp: string;
+  group: string;
+  win_streak: string;
+  total_records: number;
+  diamond_records: number;
+  created_at: string;
+  updated_at: string;
+  label: string;
+}
+
 export interface OverviewAnalytics {
   kpis: {
     total_records: number;
@@ -117,6 +133,8 @@ export interface OverviewAnalytics {
     rule_count: number;
   };
   available_seasons: string[];
+  available_batches: ScrapeBatch[];
+  active_batch: string;
   leader_distribution: Array<{
     leader: string;
     name: string;

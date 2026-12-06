@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { DeckPieChart } from '../components/DeckPieChart';
 import { DailyTrendChart, LeaderBarChart } from '../components/LeaderBarChart';
@@ -15,6 +15,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ theme, leaders, on
   const [seasonId, setSeasonId] = useState<string>('67');
   const [leader, setLeader] = useState<string>('all');
   const [groupName, setGroupName] = useState<string>('all');
+  const [batchId, setBatchId] = useState<string>('all');
+  const batchTouched = useRef(false);
   const [pieMode, setPieMode] = useState<'archetype' | 'leader'>('archetype');
   const [data, setData] = useState<OverviewAnalytics | null>(null);
   const [loading, setLoading] = useState(false);
@@ -22,7 +24,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ theme, leaders, on
   const load = async () => {
     setLoading(true);
     try {
-      const res = await api.overview(seasonId, leader, groupName);
+      const res = await api.overview(seasonId, leader, groupName, batchId);
       setData(res);
     } catch (e) {
       onNotify(`加载统计失败: ${(e as Error).message}`);
@@ -33,12 +35,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ theme, leaders, on
 
   useEffect(() => {
     void load();
-  }, [seasonId, leader, groupName]);
+  }, [seasonId, leader, groupName, batchId]);
+
+  // 切换卡包时重置为"全部批次"；随后自动选中该卡包最近一次查询（用户手动选过则不再覆盖）
+  useEffect(() => {
+    batchTouched.current = false;
+    setBatchId('all');
+  }, [seasonId]);
+
+  useEffect(() => {
+    const list = data?.available_batches ?? [];
+    if (seasonId === 'all' || batchTouched.current || batchId !== 'all' || list.length === 0) return;
+    setBatchId(list[0].job_id);
+  }, [data, seasonId, batchId]);
 
   const handleBackendPieExport = async () => {
     try {
       const blob = await api.exportPiePngBackend({
         season_id: seasonId,
+        job_id: batchId === 'all' ? undefined : batchId,
         leader: leader === 'all' ? undefined : leader,
         group_by: pieMode,
         theme_palette: theme.chartPalette,
@@ -47,7 +62,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ theme, leaders, on
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `shadowwins_pie_${seasonId}_${pieMode}.png`;
+      a.download = `shadowwins_pie_${seasonId}_${batchId === 'all' ? 'all' : batchId.slice(0, 8)}_${pieMode}.png`;
       a.click();
       URL.revokeObjectURL(url);
       onNotify('已导出 300 DPI 高清卡组饼图 PNG');
@@ -116,7 +131,25 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ theme, leaders, on
             <option value="topaz">黄宝石组</option>
           </select>
 
-          <a className="btn" href={api.exportCsvUrl(seasonId)} download>
+          <select
+            className="input-field"
+            style={{ width: 330 }}
+            value={batchId}
+            onChange={(e) => {
+              batchTouched.current = true;
+              setBatchId(e.target.value);
+            }}
+            title="同一卡包可能查询过多次，这里可选择某一次查询结果"
+          >
+            <option value="all">全部批次（合并所有查询）</option>
+            {(data?.available_batches ?? []).map((b) => (
+              <option key={b.job_id} value={b.job_id}>
+                {b.label}
+              </option>
+            ))}
+          </select>
+
+          <a className="btn" href={api.exportCsvUrl(seasonId, batchId)} download>
             <span>导出 CSV</span>
           </a>
           <button className="btn" onClick={load} disabled={loading}>

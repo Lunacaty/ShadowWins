@@ -90,6 +90,7 @@ class DeckCorrectionRequest(BaseModel):
 class PieExportRequest(BaseModel):
     season_id: Optional[str] = None
     leader: Optional[str] = None
+    job_id: Optional[str] = None
     group_by: Literal["archetype", "leader"] = "archetype"
     title: Optional[str] = None
     theme_palette: list[str] = Field(default_factory=list)

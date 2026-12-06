@@ -63,6 +63,11 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
   const [syncing, setSyncing] = useState(false);
   const [buildingTpl, setBuildingTpl] = useState(false);
 
+  // 服务端分页
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(48);
+  const [total, setTotal] = useState(0);
+
   // 一键归入关键卡集表单
   const [targetSeason, setTargetSeason] = useState('67');
   const [targetLeader, setTargetLeader] = useState('W');
@@ -111,20 +116,35 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
         only_with_image: onlyWithImage || undefined,
         sort_by: sortBy,
         q: search.trim() || undefined,
+        page,
+        page_size: pageSize,
       });
       setCards(res.cards);
       setExpansions(res.expansions);
+      setTotal(res.total);
     } catch (e) {
       onNotify(`加载卡牌失败: ${(e as Error).message}`);
     }
   };
+
+  // 筛选条件变化时回到第 1 页
+  useEffect(() => {
+    setPage(1);
+  }, [selectedLeaders, selectedTypes, selectedRarities, selectedCosts, expansionFilter, templateStatus, onlyWithImage, sortBy, search]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       void loadCards();
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [selectedLeaders, selectedTypes, selectedRarities, selectedCosts, expansionFilter, templateStatus, onlyWithImage, sortBy, search]);
+  }, [selectedLeaders, selectedTypes, selectedRarities, selectedCosts, expansionFilter, templateStatus, onlyWithImage, sortBy, search, page, pageSize]);
+
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+
+  // 数据变少（如同步后数量变化）时把页码拉回合法范围
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   const toggleSelect = (card: CardItem) => {
     setSelectedIds((prev) => {
@@ -355,7 +375,9 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
               <span>重置筛选 ({activeFilterCount})</span>
             </button>
           )}
-          <span className="pill-badge">共 {cards.length} 张</span>
+          <span className="pill-badge">
+            共 {total} 张 · 第 {page}/{totalPages} 页
+          </span>
         </div>
 
         <div className="toolbar-row" style={{ gap: 6 }}>
@@ -490,6 +512,57 @@ export const CardLibraryPage: React.FC<CardLibraryPageProps> = ({ leaders, onNot
               </div>
             );
           })}
+        </div>
+      )}
+
+      {/* 分页控制 */}
+      {total > 0 && (
+        <div className="card">
+          <div className="toolbar-row" style={{ justifyContent: 'center', gap: 8 }}>
+            <button className="btn" onClick={() => setPage(1)} disabled={page <= 1}>
+              <span>首页</span>
+            </button>
+            <button className="btn" onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}>
+              <span>上一页</span>
+            </button>
+            <span className="pill-badge" style={{ fontSize: 13, padding: '4px 12px' }}>
+              第 {page} / {totalPages} 页 · 共 {total} 张
+            </span>
+            <button className="btn" onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}>
+              <span>下一页</span>
+            </button>
+            <button className="btn" onClick={() => setPage(totalPages)} disabled={page >= totalPages}>
+              <span>末页</span>
+            </button>
+            <select
+              className="input-field"
+              style={{ width: 118 }}
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPage(1);
+              }}
+            >
+              <option value={24}>24 张 / 页</option>
+              <option value={48}>48 张 / 页</option>
+              <option value={96}>96 张 / 页</option>
+              <option value={192}>192 张 / 页</option>
+            </select>
+            <input
+              className="input-field"
+              style={{ width: 96 }}
+              type="number"
+              min={1}
+              max={totalPages}
+              placeholder="跳转页"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  const v = Number((e.target as HTMLInputElement).value);
+                  if (Number.isFinite(v) && v >= 1 && v <= totalPages) setPage(Math.floor(v));
+                }
+              }}
+            />
+          </div>
         </div>
       )}
 
