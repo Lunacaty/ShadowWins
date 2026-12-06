@@ -19,7 +19,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="ShadowWins Studio API",
-    version="2.1.1",
+    version="2.1.2",
     description="Shadowverse: Worlds Beyond 连胜采集、svwbmeta / sva 卡图与 Tier/CR 同步、OpenCV 识别与环境分析统一后端",
     lifespan=lifespan,
 )
@@ -42,7 +42,7 @@ app.include_router(svwb.router)
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "service": "ShadowWins Studio Backend", "version": "2.1.1"}
+    return {"ok": True, "service": "ShadowWins Studio Backend", "version": "2.1.2"}
 
 
 @app.get("/api/meta")

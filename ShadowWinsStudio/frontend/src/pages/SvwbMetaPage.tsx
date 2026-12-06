@@ -238,9 +238,9 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
           </div>
 
           <DeckPieChart
-            title={`每日 CR 分分布饼图${crData.active_date ? ` (${crData.active_date})` : ''}`}
-            subtitle="饼周辐射引线标注，支持一键导出 PNG / SVG 高清图"
-            unitLabel="CR 累计值"
+            title={`每日 CR 分职业分布饼图${crData.active_date ? ` (${crData.active_date})` : ''}`}
+            subtitle="按 svwbmeta /cr 口径：各职业达到基准线（各职业榜尾分中的最高者）的玩家占比"
+            unitLabel="达标人数"
             data={crPieData}
             theme={theme}
           />
@@ -253,7 +253,7 @@ export const SvwbMetaPage: React.FC<SvwbMetaPageProps> = ({ theme, leaders, onNo
                   <tr>
                     <th>排名</th>
                     <th>项目 / 职业 / 卡组</th>
-                    <th>CR 数值</th>
+                    <th>达标人数</th>
                     <th>占比</th>
                   </tr>
                 </thead>

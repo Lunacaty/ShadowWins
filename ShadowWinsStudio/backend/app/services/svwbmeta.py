@@ -558,12 +558,14 @@ def list_cr_snapshots(snapshot_date: Optional[str] = None) -> dict[str, Any]:
 
 
 def _cr_items_from_rankings(rankings: Any) -> list[dict[str, Any]]:
+    """按 svwbmeta /cr 页口径统计：以各职业榜单最低分中的最高者为基准线，
+    统计各职业达到该基准线的玩家数（与站点 sv() 算法一致）。"""
     if not isinstance(rankings, dict):
         return []
     table = rankings.get("rankings")
     if not isinstance(table, dict):
         return []
-    out: list[dict[str, Any]] = []
+    series: list[tuple[str, list[float]]] = []
     for _rid, entry in table.items():
         if not isinstance(entry, dict):
             continue
@@ -572,28 +574,40 @@ def _cr_items_from_rankings(rankings: Any) -> list[dict[str, Any]]:
             fmt = int(dr.get("battle_format"))
         except Exception:
             continue
-        if fmt != 1:
+        if fmt != 1:  # 仅 rotation
             continue
-        rows = entry.get("ranking") or []
         class_id = None
-        total = 0.0
-        for row in rows:
+        values: list[float] = []
+        for row in entry.get("ranking") or []:
             if not isinstance(row, dict):
                 continue
             cr = (row.get("user") or {}).get("class_rating") or {}
             if class_id is None and isinstance(cr, dict):
                 class_id = cr.get("class_id")
-            try:
-                total += float(cr.get("rating") or 0)
-            except Exception:
-                pass
-        if class_id is None or total <= 0:
+            rating = cr.get("rating") if isinstance(cr, dict) else None
+            if isinstance(rating, (int, float)):
+                values.append(float(rating))
+        if class_id is None or not values:
             continue
         leader = CLASS_ID_TO_LEADER.get(int(class_id), "C")
         if leader == "C":
             continue
-        out.append({"label": LEADER_CODE_TO_ZH.get(leader, leader), "leader": leader,
-                    "value": round(total, 2), "percent": 0.0})
+        series.append((leader, values))
+    if not series:
+        return []
+    baseline = max(min(v) for _l, v in series)
+    out: list[dict[str, Any]] = []
+    for leader, values in series:
+        count = sum(1 for v in values if v >= baseline)
+        if count <= 0:
+            continue
+        out.append({
+            "label": LEADER_CODE_TO_ZH.get(leader, leader),
+            "leader": leader,
+            "value": float(count),
+            "percent": 0.0,
+            "baseline": baseline,
+        })
     return out
 
 

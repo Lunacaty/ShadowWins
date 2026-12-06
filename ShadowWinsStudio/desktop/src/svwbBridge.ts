@@ -144,6 +144,10 @@ async function openAndCaptureJson(
       sandbox: true,
     },
   });
+  // 用真实 Chrome UA（去掉 Electron 标识），否则 Cloudflare 会一直卡在"请稍候…"
+  win.webContents.setUserAgent(
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+  );
 
   const jsonPayloads: Array<{ url: string; data: unknown }> = [];
   const pendingReqIds = new Map<string, string>();
